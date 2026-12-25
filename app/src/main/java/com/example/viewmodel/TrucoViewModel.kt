@@ -80,6 +80,7 @@ data class ScoreboardState(
 }
 
 data class BotGameState(
+    val playerCount: Int = 2, // 2 = Solo (1 vs 1), 4 = Parejas (2 vs 2)
     val targetScore: Int = 24,
     val withFlor: Boolean = true,
     val scoreA: Int = 0,
@@ -93,9 +94,14 @@ data class BotGameState(
     val handNumber: Int = 1,
     val isUserMano: Boolean = true,
     val isUserTurn: Boolean = true,
+    val manoSeat: Int = 0,
+    val turnSeat: Int = 0,
     val vira: SpanishCard = SpanishCard.fullDeck().first(),
     val userHand: List<SpanishCard> = emptyList(),
     val botHand: List<SpanishCard> = emptyList(),
+    val hands: List<List<SpanishCard>> = emptyList(),
+    val playedBySeat: List<List<SpanishCard>> = List(4) { emptyList() },
+    val currentTrickPlayed: List<Pair<Int, SpanishCard>> = emptyList(),
     val userPlayedCard: SpanishCard? = null,
     val botPlayedCard: SpanishCard? = null,
     val playedTricks: List<Pair<SpanishCard?, SpanishCard?>> = emptyList(),
@@ -106,6 +112,7 @@ data class BotGameState(
     val florDone: Boolean = false,
     val pendingCall: String = "", // "", "truco", "retruco", "vale9", "partido", "envido", "envido_doble", "falta_envido", "flor"
     val pendingFrom: String = "", // "A" or "B"
+    val pendingCallerName: String = "Bot Criollo",
     val log: List<String> = emptyList(),
     val handFinished: Boolean = false,
     val winnerTeam: String? = null,
@@ -195,6 +202,7 @@ class TrucoViewModel(
     private var roomJob: Job? = null
     private var handJob: Job? = null
     private var messagesJob: Job? = null
+    private var botLoopJob: Job? = null
     private var lastNotifiedKey: String = ""
 
     init {
@@ -404,11 +412,42 @@ class TrucoViewModel(
         }
     }
 
-    // --- Playable Solo vs Bot Criollo (Venezuelan Truco Engine) ---
-    fun startNewBotMatch() {
+    // --- Playable Solo (1v1) & Parejas (2v2) vs Bots Criollos (Venezuelan Truco Engine) ---
+    private fun seatTeam(seat: Int, playerCount: Int): String =
+        if (playerCount == 4) {
+            if (seat == 0 || seat == 2) "A" else "B"
+        } else {
+            if (seat == 0) "A" else "B"
+        }
+
+    private fun seatName(seat: Int, playerCount: Int): String =
+        if (playerCount == 4) {
+            when (seat) {
+                0 -> "Tú"
+                1 -> "Rival Der"
+                2 -> "Compa Criollo"
+                else -> "Rival Izq"
+            }
+        } else {
+            if (seat == 0) "Tú" else "Bot Criollo"
+        }
+
+    private fun nextSeat(seat: Int, playerCount: Int): Int = (seat + 1) % playerCount
+
+    fun setBotPlayerCount(count: Int) {
+        val target = if (count == 4) 4 else 2
+        if (_botGame.value.playerCount == target && _botGame.value.hands.isNotEmpty()) return
+        startNewBotMatch(target)
+    }
+
+    fun startNewBotMatch(playerCount: Int = _botGame.value.playerCount) {
+        botLoopJob?.cancel()
+        val count = if (playerCount == 4) 4 else 2
         val cfg = settings.value
-        val (hands, vira) = TrucoEngine.deal(2)
+        val (hands, vira) = TrucoEngine.deal(count)
+        val modeLabel = if (count == 4) "Parejas (2 vs 2)" else "Solo (1 vs 1)"
         _botGame.value = BotGameState(
+            playerCount = count,
             targetScore = cfg.defaultTargetScore,
             withFlor = cfg.withFlor,
             scoreA = 0,
@@ -416,10 +455,15 @@ class TrucoViewModel(
             handNumber = 1,
             isUserMano = true,
             isUserTurn = true,
+            manoSeat = 0,
+            turnSeat = 0,
             vira = vira,
             userHand = hands[0],
             botHand = hands[1],
-            log = listOf("Mano #1 — Vira: ${vira.displayName} (Perico: ${TrucoEngine.pericoCard(vira).rankLabel}, Perica: ${TrucoEngine.pericaCard(vira).rankLabel})"),
+            hands = hands,
+            playedBySeat = List(4) { emptyList() },
+            currentTrickPlayed = emptyList(),
+            log = listOf("Mano #1 ($modeLabel) — Vira: ${vira.displayName} (Perico: ${TrucoEngine.pericoCard(vira).rankLabel}, Perica: ${TrucoEngine.pericaCard(vira).rankLabel})"),
             startedAtMillis = System.currentTimeMillis()
         )
     }
@@ -427,18 +471,26 @@ class TrucoViewModel(
     fun dealNextBotHand() {
         val cur = _botGame.value
         if (cur.winnerTeam != null) {
-            startNewBotMatch()
+            startNewBotMatch(cur.playerCount)
             return
         }
-        val (hands, vira) = TrucoEngine.deal(2)
-        val nextMano = !cur.isUserMano
-        val newState = cur.copy(
-            handNumber = cur.handNumber + 1,
-            isUserMano = nextMano,
-            isUserTurn = nextMano,
+        botLoopJob?.cancel()
+        val count = cur.playerCount
+        val (hands, vira) = TrucoEngine.deal(count)
+        val nextManoSeat = nextSeat(cur.manoSeat, count)
+        val nextHandNum = cur.handNumber + 1
+        _botGame.value = cur.copy(
+            handNumber = nextHandNum,
+            isUserMano = nextManoSeat == 0,
+            isUserTurn = nextManoSeat == 0,
+            manoSeat = nextManoSeat,
+            turnSeat = nextManoSeat,
             vira = vira,
             userHand = hands[0],
             botHand = hands[1],
+            hands = hands,
+            playedBySeat = List(4) { emptyList() },
+            currentTrickPlayed = emptyList(),
             userPlayedCard = null,
             botPlayedCard = null,
             playedTricks = emptyList(),
@@ -449,35 +501,50 @@ class TrucoViewModel(
             florDone = false,
             pendingCall = "",
             pendingFrom = "",
+            pendingCallerName = "",
             handFinished = false,
-            log = listOf("Mano #${cur.handNumber + 1} — Vira: ${vira.displayName}") + cur.log.take(12)
+            log = listOf("Mano #$nextHandNum — Mano: ${seatName(nextManoSeat, count)} · Vira: ${vira.displayName}") + cur.log.take(12)
         )
-        _botGame.value = newState
-        if (!nextMano) {
-            viewModelScope.launch {
-                delay(700L)
-                botTakeTurn()
-            }
+        if (nextManoSeat != 0) {
+            scheduleBotTurns()
         }
     }
 
     fun userPlayCard(card: SpanishCard) {
         val cur = _botGame.value
-        if (cur.handFinished || !cur.isUserTurn || cur.pendingCall.isNotBlank() || cur.winnerTeam != null) return
-        val updatedHand = cur.userHand.toMutableList().apply { remove(card) }
-        val newState = cur.copy(
-            userHand = updatedHand,
+        if (cur.handFinished || cur.turnSeat != 0 || cur.pendingCall.isNotBlank() || cur.winnerTeam != null) return
+        if (card !in cur.userHand) return
+        val count = cur.playerCount
+        val updatedUserHand = cur.userHand.toMutableList().apply { remove(card) }
+        val updatedHands = cur.hands.mapIndexed { idx, h -> if (idx == 0) updatedUserHand else h }
+        val updatedPlayedBySeat = cur.playedBySeat.mapIndexed { idx, list ->
+            if (idx == 0) list + card else list
+        }
+        val updatedTrick = cur.currentTrickPlayed + (0 to card)
+        val trickComplete = updatedTrick.size >= count
+        val upcomingSeat = nextSeat(0, count)
+
+        _botGame.value = cur.copy(
+            userHand = updatedUserHand,
+            hands = updatedHands,
+            playedBySeat = updatedPlayedBySeat,
+            currentTrickPlayed = updatedTrick,
             userPlayedCard = card,
             isUserTurn = false,
+            turnSeat = upcomingSeat,
             log = listOf("Tú jugaste ${card.displayName}") + cur.log.take(12)
         )
-        _botGame.value = newState
-        viewModelScope.launch {
+
+        botLoopJob?.cancel()
+        val expectedHand = cur.handNumber
+        botLoopJob = viewModelScope.launch {
             delay(500L)
-            if (_botGame.value.botPlayedCard != null) {
+            val now = _botGame.value
+            if (now.handNumber != expectedHand || now.playerCount != count || now.handFinished) return@launch
+            if (trickComplete) {
                 resolveBotTrick()
             } else {
-                botTakeTurn()
+                runBotTurnLoop(expectedHand, count)
             }
         }
     }
@@ -496,50 +563,69 @@ class TrucoViewModel(
             "flor" -> "¡Flor!"
             else -> callKey
         }
+        val expectedHand = cur.handNumber
+        val expectedCount = cur.playerCount
         _botGame.update { it.copy(log = listOf("Tú cantaste $label") + it.log.take(12)) }
 
         viewModelScope.launch {
-            delay(550L)
+            delay(500L)
             val state = _botGame.value
+            if (state.handNumber != expectedHand || state.playerCount != expectedCount || state.handFinished) return@launch
+            val teamASeats = if (state.playerCount == 4) listOf(0, 2) else listOf(0)
+            val teamBSeats = if (state.playerCount == 4) listOf(1, 3) else listOf(1)
+            val oppLabel = if (state.playerCount == 4) "Ellos" else "Bot Criollo"
+
             when (callKey) {
                 "flor" -> {
                     val userFlor = TrucoEngine.evaluateFlor(state.userHand, state.vira)
-                    val botFlor = TrucoEngine.evaluateFlor(state.botHand, state.vira)
                     if (!userFlor.hasFlor) {
                         showToast("No tienes Flor en esta mano.")
                         return@launch
                     }
-                    if (botFlor.hasFlor) {
-                        val userWins = userFlor.isReservada || (!botFlor.isReservada && userFlor.points >= botFlor.points)
+                    val bestTeamBFlor = teamBSeats
+                        .mapNotNull { seat -> state.hands.getOrNull(seat)?.let { TrucoEngine.evaluateFlor(it, state.vira) } }
+                        .filter { it.hasFlor }
+                        .maxByOrNull { (if (it.isReservada) 1000 else 0) + it.points }
+
+                    if (bestTeamBFlor != null) {
+                        val userWins = userFlor.isReservada || (!bestTeamBFlor.isReservada && userFlor.points >= bestTeamBFlor.points)
                         val pts = 6
                         applyBotPoints(
                             team = if (userWins) "A" else "B",
                             pts = pts,
                             category = ScoreCategory.FLOR,
-                            message = if (userWins) "¡Contraflor! Ganaste (+6) — ${userFlor.points} vs ${botFlor.points}"
-                            else "Bot tenía Flor más alta (+6) — ${botFlor.points} vs ${userFlor.points}",
+                            message = if (userWins) "¡Contraflor! Ganaron (+6) — ${userFlor.points} vs ${bestTeamBFlor.points}"
+                            else "$oppLabel tenían Flor más alta (+6) — ${bestTeamBFlor.points} vs ${userFlor.points}",
                             florDone = true
                         )
                     } else {
                         val pts = userFlor.stoneValue.coerceAtLeast(3)
-                        val labelFlor = if (userFlor.isReservada) "¡Flor Reservada ganada! (+$pts piedras)" else "¡Flor ganada! (+$pts piedras, anula el envido)"
+                        val labelFlor = if (userFlor.isReservada) "¡Flor Reservada ganada! (+$pts piedras)"
+                        else "¡Flor ganada! (+$pts piedras, anula el envido)"
                         applyBotPoints("A", pts, ScoreCategory.FLOR, labelFlor, florDone = true)
                     }
                 }
                 "envido", "envido_doble", "falta_envido" -> {
-                    val userEnv = TrucoEngine.evaluateEnvido(state.userHand, state.vira)
-                    val botEnv = TrucoEngine.evaluateEnvido(state.botHand, state.vira)
-                    val userFlor = TrucoEngine.evaluateFlor(state.userHand, state.vira)
-                    val botFlor = TrucoEngine.evaluateFlor(state.botHand, state.vira)
+                    val bestTeamAEnv = teamASeats
+                        .mapNotNull { seat -> state.hands.getOrNull(seat)?.let { seat to TrucoEngine.evaluateEnvido(it, state.vira) } }
+                        .maxByOrNull { it.second.points } ?: (0 to TrucoEngine.evaluateEnvido(state.userHand, state.vira))
+                    val bestTeamBEnv = teamBSeats
+                        .mapNotNull { seat -> state.hands.getOrNull(seat)?.let { seat to TrucoEngine.evaluateEnvido(it, state.vira) } }
+                        .maxByOrNull { it.second.points } ?: (1 to TrucoEngine.evaluateEnvido(state.botHand, state.vira))
 
-                    // Ley del Truco: si el bot tiene Flor (y el usuario no tiene Flor Reservada), la Flor anula el Envido.
-                    if (state.withFlor && !state.florDone && botFlor.hasFlor && !userFlor.isReservada) {
-                        val pts = botFlor.stoneValue.coerceAtLeast(3)
+                    val userFlor = TrucoEngine.evaluateFlor(state.userHand, state.vira)
+                    val bestTeamBFlor = teamBSeats
+                        .mapNotNull { seat -> state.hands.getOrNull(seat)?.let { TrucoEngine.evaluateFlor(it, state.vira) } }
+                        .firstOrNull { it.hasFlor }
+
+                    // Ley del Truco: si el equipo rival tiene Flor (y tú no tienes Flor Reservada), la Flor anula el Envido.
+                    if (state.withFlor && !state.florDone && bestTeamBFlor != null && !userFlor.isReservada) {
+                        val pts = bestTeamBFlor.stoneValue.coerceAtLeast(3)
                         applyBotPoints(
                             team = "B",
                             pts = pts,
                             category = ScoreCategory.FLOR,
-                            message = "Bot cantó ¡Con Flor! (anula el Envido, +$pts piedras)",
+                            message = "$oppLabel cantaron ¡Con Flor! (anula el Envido, +$pts piedras)",
                             florDone = true,
                             envidoDone = true
                         )
@@ -548,36 +634,41 @@ class TrucoViewModel(
 
                     val pts = TrucoEngine.envidoAcceptPoints(callKey, state.scoreA, state.scoreB, state.targetScore)
                     val declinePts = TrucoEngine.envidoDeclinePoints(callKey)
-                    val botAccepts = botEnv.points >= 25 || (callKey == "envido" && botEnv.points >= 20) || (callKey == "envido_doble" && botEnv.points >= 26)
+                    val rivalPts = bestTeamBEnv.second.points
+                    val ourPts = bestTeamAEnv.second.points
+                    val botAccepts = rivalPts >= 25 || (callKey == "envido" && rivalPts >= 20) || (callKey == "envido_doble" && rivalPts >= 26)
                     if (!botAccepts) {
-                        applyBotPoints("A", declinePts, ScoreCategory.ENVIDO, "Bot dijo: No quiero el envido (+$declinePts)", envidoDone = true)
+                        applyBotPoints("A", declinePts, ScoreCategory.ENVIDO, "$oppLabel dijeron: No quiero el envido (+$declinePts)", envidoDone = true)
                     } else {
-                        val userWins = userEnv.points > botEnv.points || (userEnv.points == botEnv.points && state.isUserMano)
+                        val manoTeam = seatTeam(state.manoSeat, state.playerCount)
+                        val teamAWins = ourPts > rivalPts || (ourPts == rivalPts && manoTeam == "A")
                         applyBotPoints(
-                            team = if (userWins) "A" else "B",
+                            team = if (teamAWins) "A" else "B",
                             pts = pts,
                             category = ScoreCategory.ENVIDO,
-                            message = if (userWins) "Ganaste el envido (+$pts): ${userEnv.points} vs ${botEnv.points}"
-                            else "Bot ganó el envido (+$pts): ${botEnv.points} vs ${userEnv.points}",
+                            message = if (teamAWins) "Ganaron el envido (+$pts): $ourPts vs $rivalPts"
+                            else "$oppLabel ganaron el envido (+$pts): $rivalPts vs $ourPts",
                             envidoDone = true
                         )
                     }
                 }
                 "truco", "retruco", "vale9", "partido" -> {
                     val newLvl = when (callKey) { "truco" -> 1; "retruco" -> 2; "vale9" -> 3; else -> 4 }
-                    val botPower = state.botHand.maxOfOrNull { TrucoEngine.trucoPower(it, state.vira) } ?: 0
-                    val accepts = botPower >= when (newLvl) { 1 -> 55; 2 -> 70; 3 -> 80; else -> 90 }
+                    val bestRivalPower = teamBSeats
+                        .flatMap { seat -> state.hands.getOrNull(seat).orEmpty() }
+                        .maxOfOrNull { TrucoEngine.trucoPower(it, state.vira) } ?: 0
+                    val accepts = bestRivalPower >= when (newLvl) { 1 -> 55; 2 -> 70; 3 -> 80; else -> 90 }
                     if (accepts) {
                         _botGame.update {
                             it.copy(
                                 trucoLevel = newLvl,
                                 trucoOwner = "A",
-                                log = listOf("Bot dijo: ¡Quiero! (${TrucoEngine.trucoCallLabel(newLvl)})") + it.log.take(12)
+                                log = listOf("$oppLabel dijeron: ¡Quiero! (${TrucoEngine.trucoCallLabel(newLvl)})") + it.log.take(12)
                             )
                         }
                     } else {
                         val pts = TrucoEngine.trucoDeclinePoints(newLvl)
-                        applyBotPoints("A", pts, ScoreCategory.TRUCO, "Bot no quiso. +$pts para ti.", finishHand = true)
+                        applyBotPoints("A", pts, ScoreCategory.TRUCO, "$oppLabel no quisieron. +$pts para tu equipo.", finishHand = true)
                     }
                 }
             }
@@ -587,14 +678,17 @@ class TrucoViewModel(
     fun userFoldBotHand() {
         val cur = _botGame.value
         if (cur.handFinished || cur.winnerTeam != null) return
+        botLoopJob?.cancel()
         val pts = TrucoEngine.trucoPoints(cur.trucoLevel, cur.targetScore)
-        applyBotPoints("B", pts, ScoreCategory.TRUCO, "Te fuiste al mazo (+$pts para Bot Criollo).", finishHand = true)
+        val oppLabel = if (cur.playerCount == 4) "Ellos" else "Bot Criollo"
+        applyBotPoints("B", pts, ScoreCategory.TRUCO, "Te fuiste al mazo (+$pts para $oppLabel).", finishHand = true)
     }
 
     fun userRespondBotCall(accept: Boolean) {
         val cur = _botGame.value
         val call = cur.pendingCall
         if (call.isBlank()) return
+        val caller = cur.pendingCallerName.ifBlank { if (cur.playerCount == 4) "Ellos" else "Bot" }
         when (call) {
             "truco", "retruco", "vale9", "partido" -> {
                 val lvl = when (call) { "truco" -> 1; "retruco" -> 2; "vale9" -> 3; else -> 4 }
@@ -605,115 +699,183 @@ class TrucoViewModel(
                             trucoOwner = "B",
                             pendingCall = "",
                             pendingFrom = "",
-                            isUserTurn = it.userPlayedCard == null,
+                            pendingCallerName = "",
+                            isUserTurn = it.turnSeat == 0,
                             log = listOf("Dijiste ¡Quiero! (${TrucoEngine.trucoCallLabel(lvl)})") + it.log.take(12)
                         )
                     }
+                    if (_botGame.value.turnSeat != 0 && !_botGame.value.handFinished) {
+                        scheduleBotTurns()
+                    }
                 } else {
+                    botLoopJob?.cancel()
                     val pts = TrucoEngine.trucoDeclinePoints(lvl)
-                    applyBotPoints("B", pts, ScoreCategory.TRUCO, "No quisiste. +$pts para Bot.", finishHand = true)
+                    applyBotPoints("B", pts, ScoreCategory.TRUCO, "No quisiste ante $caller. +$pts para rivales.", finishHand = true)
                 }
             }
         }
     }
 
-    private fun botTakeTurn() {
+    private fun scheduleBotTurns() {
+        botLoopJob?.cancel()
         val cur = _botGame.value
-        if (cur.handFinished || cur.botHand.isEmpty() || cur.winnerTeam != null) return
+        val expectedHand = cur.handNumber
+        val expectedCount = cur.playerCount
+        botLoopJob = viewModelScope.launch {
+            runBotTurnLoop(expectedHand, expectedCount)
+        }
+    }
 
-        // Bot sometimes calls Truco if holding strong card
-        val bestCard = cur.botHand.maxByOrNull { TrucoEngine.trucoPower(it, cur.vira) } ?: cur.botHand.first()
-        if (cur.trucoLevel == 0 && TrucoEngine.trucoPower(bestCard, cur.vira) >= 85 && cur.pendingCall.isBlank() && cur.userPlayedCard == null) {
+    private suspend fun runBotTurnLoop(expectedHand: Int, expectedCount: Int) {
+        while (true) {
+            delay(540L)
+            val cur = _botGame.value
+            if (cur.handNumber != expectedHand || cur.playerCount != expectedCount) return
+            if (cur.handFinished || cur.winnerTeam != null || cur.pendingCall.isNotBlank()) return
+            if (cur.currentTrickPlayed.size >= cur.playerCount) {
+                resolveBotTrick()
+                return
+            }
+            val seat = cur.turnSeat
+            if (seat == 0) return // Wait for user
+            val hand = cur.hands.getOrNull(seat).orEmpty()
+            if (hand.isEmpty()) return
+
+            val myTeam = seatTeam(seat, cur.playerCount)
+            val myName = seatName(seat, cur.playerCount)
+
+            // Rival bots may chant Truco on their first strong lead
+            val bestCard = hand.maxBy { TrucoEngine.trucoPower(it, cur.vira) }
+            if (
+                myTeam == "B" &&
+                cur.trucoLevel == 0 &&
+                cur.currentTrickPlayed.isEmpty() &&
+                TrucoEngine.trucoPower(bestCard, cur.vira) >= 85
+            ) {
+                _botGame.update {
+                    it.copy(
+                        pendingCall = "truco",
+                        pendingFrom = "B",
+                        pendingCallerName = myName,
+                        log = listOf("$myName canta: ¡TRUCO!") + it.log.take(12)
+                    )
+                }
+                return
+            }
+
+            // Smart card selection with teammate awareness in 4P
+            val chosen = if (cur.currentTrickPlayed.isEmpty()) {
+                bestCard
+            } else {
+                val winningEntry = cur.currentTrickPlayed.maxBy { TrucoEngine.trucoPower(it.second, cur.vira) }
+                val winningPower = TrucoEngine.trucoPower(winningEntry.second, cur.vira)
+                val winningTeam = seatTeam(winningEntry.first, cur.playerCount)
+                if (winningTeam == myTeam) {
+                    // Teammate is currently leading the trick: save high cards!
+                    hand.minBy { TrucoEngine.trucoPower(it, cur.vira) }
+                } else {
+                    hand.filter { TrucoEngine.trucoPower(it, cur.vira) > winningPower }
+                        .minByOrNull { TrucoEngine.trucoPower(it, cur.vira) }
+                        ?: hand.minBy { TrucoEngine.trucoPower(it, cur.vira) }
+                }
+            }
+
+            val updatedSeatHand = hand.toMutableList().apply { remove(chosen) }
+            val updatedHands = cur.hands.mapIndexed { idx, h -> if (idx == seat) updatedSeatHand else h }
+            val updatedPlayedBySeat = cur.playedBySeat.mapIndexed { idx, list ->
+                if (idx == seat) list + chosen else list
+            }
+            val updatedTrick = cur.currentTrickPlayed + (seat to chosen)
+            val trickComplete = updatedTrick.size >= cur.playerCount
+            val upcomingSeat = nextSeat(seat, cur.playerCount)
+
             _botGame.update {
                 it.copy(
-                    pendingCall = "truco",
-                    pendingFrom = "B",
-                    log = listOf("Bot Criollo canta: ¡TRUCO!") + it.log.take(12)
+                    hands = updatedHands,
+                    botHand = if (seat == 1) updatedSeatHand else it.botHand,
+                    playedBySeat = updatedPlayedBySeat,
+                    currentTrickPlayed = updatedTrick,
+                    botPlayedCard = if (seat == 1) chosen else it.botPlayedCard,
+                    turnSeat = upcomingSeat,
+                    isUserTurn = !trickComplete && upcomingSeat == 0,
+                    log = listOf("$myName jugó ${chosen.displayName}") + it.log.take(12)
                 )
             }
-            return
-        }
 
-        // Simple smart card choice: beat user's card with lowest winning card, else play lowest
-        val chosen = if (cur.userPlayedCard != null) {
-            val targetPower = TrucoEngine.trucoPower(cur.userPlayedCard, cur.vira)
-            cur.botHand
-                .filter { TrucoEngine.trucoPower(it, cur.vira) > targetPower }
-                .minByOrNull { TrucoEngine.trucoPower(it, cur.vira) }
-                ?: cur.botHand.minBy { TrucoEngine.trucoPower(it, cur.vira) }
-        } else {
-            cur.botHand.maxBy { TrucoEngine.trucoPower(it, cur.vira) }
-        }
-
-        val updatedBotHand = cur.botHand.toMutableList().apply { remove(chosen) }
-        _botGame.update {
-            it.copy(
-                botHand = updatedBotHand,
-                botPlayedCard = chosen,
-                isUserTurn = it.userPlayedCard == null,
-                log = listOf("Bot jugó ${chosen.displayName}") + it.log.take(12)
-            )
-        }
-        if (_botGame.value.userPlayedCard != null) {
-            viewModelScope.launch {
-                delay(650L)
+            if (trickComplete) {
+                delay(620L)
+                val after = _botGame.value
+                if (after.handNumber != expectedHand || after.playerCount != expectedCount || after.handFinished) return
                 resolveBotTrick()
+                return
             }
         }
     }
 
     private fun resolveBotTrick() {
         val cur = _botGame.value
-        val uCard = cur.userPlayedCard ?: return
-        val bCard = cur.botPlayedCard ?: return
-        val trickWinner = TrucoEngine.resolveTrickWinner(
-            listOf("A" to uCard, "B" to bCard),
-            mapOf("A" to "A", "B" to "B"),
-            cur.vira
-        )
+        val count = cur.playerCount
+        if (cur.currentTrickPlayed.size < count) return
+
+        val teamMap = cur.currentTrickPlayed.associate { (seat, _) ->
+            seat.toString() to seatTeam(seat, count)
+        }
+        val trickEntries = cur.currentTrickPlayed.map { (seat, card) -> seat.toString() to card }
+        val trickWinner = TrucoEngine.resolveTrickWinner(trickEntries, teamMap, cur.vira)
+
+        val winningSeat = if (trickWinner == "P") {
+            cur.manoSeat
+        } else {
+            cur.currentTrickPlayed
+                .filter { seatTeam(it.first, count) == trickWinner }
+                .maxByOrNull { TrucoEngine.trucoPower(it.second, cur.vira) }
+                ?.first ?: cur.manoSeat
+        }
+
+        val uCard = cur.currentTrickPlayed.firstOrNull { it.first == 0 }?.second
+        val bCard = cur.currentTrickPlayed.firstOrNull { it.first == 1 }?.second
         val newWinners = cur.trickWinners + trickWinner
         val updatedTricks = cur.playedTricks + (uCard to bCard)
-        val manoTeam = if (cur.isUserMano) "A" else "B"
+        val manoTeam = seatTeam(cur.manoSeat, count)
         val handWinner = TrucoEngine.resolveHandWinner(newWinners, manoTeam)
 
         if (handWinner != null) {
             val stake = TrucoEngine.trucoPoints(cur.trucoLevel, cur.targetScore)
-            val label = if (handWinner == "A") "¡Ganaste la mano! (+$stake piedras)" else "Bot ganó la mano (+$stake piedras)"
+            val label = if (handWinner == "A") {
+                if (count == 4) "¡Tu pareja ganó la mano! (+$stake piedras)" else "¡Ganaste la mano! (+$stake piedras)"
+            } else {
+                if (count == 4) "Los rivales ganaron la mano (+$stake piedras)" else "Bot ganó la mano (+$stake piedras)"
+            }
             _botGame.update {
                 it.copy(
                     playedTricks = updatedTricks,
                     trickWinners = newWinners,
+                    currentTrickPlayed = emptyList(),
                     userPlayedCard = null,
                     botPlayedCard = null
                 )
             }
             applyBotPoints(handWinner, stake, ScoreCategory.TRUCO, label, finishHand = true)
         } else {
-            val userLeadsNext = when (trickWinner) {
-                "A" -> true
-                "B" -> false
-                else -> cur.isUserMano
-            }
             val msg = when (trickWinner) {
-                "A" -> "Ganaste la baza."
-                "B" -> "Bot ganó la baza."
+                "A" -> if (count == 4) "Baza para Nosotros (${seatName(winningSeat, count)})." else "Ganaste la baza."
+                "B" -> if (count == 4) "Baza para Ellos (${seatName(winningSeat, count)})." else "Bot ganó la baza."
                 else -> "Baza parda (empate)."
             }
             _botGame.update {
                 it.copy(
                     playedTricks = updatedTricks,
                     trickWinners = newWinners,
+                    currentTrickPlayed = emptyList(),
                     userPlayedCard = null,
                     botPlayedCard = null,
-                    isUserTurn = userLeadsNext,
+                    turnSeat = winningSeat,
+                    isUserTurn = winningSeat == 0,
                     log = listOf(msg) + it.log.take(12)
                 )
             }
-            if (!userLeadsNext) {
-                viewModelScope.launch {
-                    delay(650L)
-                    botTakeTurn()
-                }
+            if (winningSeat != 0) {
+                scheduleBotTurns()
             }
         }
     }
@@ -746,6 +908,7 @@ class TrucoViewModel(
                 florPointsB = cur.florPointsB + if (team == "B" && category == ScoreCategory.FLOR) pts else 0,
                 pendingCall = "",
                 pendingFrom = "",
+                pendingCallerName = "",
                 envidoDone = cur.envidoDone || envidoDone || florDone,
                 florDone = cur.florDone || florDone,
                 handFinished = finishHand || winner != null,
@@ -760,14 +923,22 @@ class TrucoViewModel(
         val winner = cur.winnerTeam ?: return
         if (cur.savedToCloud) return
         val duration = ((System.currentTimeMillis() - cur.startedAtMillis) / 1000L).toInt().coerceIn(1, 86400)
+        val isPairs = cur.playerCount == 4
+        val teamAName = if (isPairs) "Nosotros" else "Tú"
+        val teamBName = if (isPairs) "Ellos" else "Bot Criollo"
+        val teamAPlayers = if (isPairs) listOf(currentUserName.ifBlank { if (isGuest) "Invitado" else "Tú" }, "Compa Criollo")
+        else listOf(currentUserName.ifBlank { if (isGuest) "Invitado" else "Tú" })
+        val teamBPlayers = if (isPairs) listOf("Rival Der", "Rival Izq") else listOf("Bot Criollo")
+
         viewModelScope.launch {
+            // Keep mode = "2P_BOT" so deployed Firestore rules remain valid
             val res = if (isGuest || repository == null) {
                 guestStore.saveMatchAndStats(
                     mode = "2P_BOT",
-                    teamAName = "Tú",
-                    teamBName = "Bot Criollo",
-                    teamAPlayers = listOf(currentUserName.ifBlank { "Invitado" }),
-                    teamBPlayers = listOf("Bot Criollo"),
+                    teamAName = teamAName,
+                    teamBName = teamBName,
+                    teamAPlayers = teamAPlayers,
+                    teamBPlayers = teamBPlayers,
                     scoreA = cur.scoreA,
                     scoreB = cur.scoreB,
                     targetScore = cur.targetScore,
@@ -784,10 +955,10 @@ class TrucoViewModel(
             } else {
                 repository.saveMatchAndStats(
                     mode = "2P_BOT",
-                    teamAName = "Tú",
-                    teamBName = "Bot Criollo",
-                    teamAPlayers = listOf(currentUserName.ifBlank { "Tú" }),
-                    teamBPlayers = listOf("Bot Criollo"),
+                    teamAName = teamAName,
+                    teamBName = teamBName,
+                    teamAPlayers = teamAPlayers,
+                    teamBPlayers = teamBPlayers,
                     scoreA = cur.scoreA,
                     scoreB = cur.scoreB,
                     targetScore = cur.targetScore,
@@ -806,7 +977,7 @@ class TrucoViewModel(
                 _botGame.update { it.copy(savedToCloud = true) }
                 showToast(
                     if (isGuest) "Partida guardada localmente."
-                    else "Partida contra Bot guardada en tu historial."
+                    else "Partida guardada en tu historial."
                 )
             }.onFailure {
                 showToast("No se pudo guardar la partida.")

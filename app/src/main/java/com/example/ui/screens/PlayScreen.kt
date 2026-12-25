@@ -73,8 +73,9 @@ import com.example.data.MultiplayerRoom
 import com.example.data.UiState
 import com.example.domain.SpanishCard
 import com.example.domain.TrucoEngine
-import com.example.ui.components.CardBackView
 import com.example.ui.components.SpanishCardView
+import com.example.ui.components.TableSeatData
+import com.example.ui.components.TrucoTableView
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldFelt
 import com.example.ui.theme.GoldBright
@@ -96,6 +97,7 @@ fun PlayScreen(
     onFoldBotHand: () -> Unit,
     onNextBotHand: () -> Unit,
     onNewBotMatch: () -> Unit,
+    onSetBotPlayerCount: (Int) -> Unit,
     onSaveBotMatch: () -> Unit,
     onCreateRoom: (maxPlayers: Int, targetScore: Int, withFlor: Boolean) -> Unit,
     onJoinRoom: (MultiplayerRoom) -> Unit,
@@ -175,6 +177,7 @@ fun PlayScreen(
                     onFoldBotHand = onFoldBotHand,
                     onNextBotHand = onNextBotHand,
                     onNewBotMatch = onNewBotMatch,
+                    onSetBotPlayerCount = onSetBotPlayerCount,
                     onSaveBotMatch = onSaveBotMatch
                 )
             }
@@ -466,6 +469,7 @@ private fun BotTableContent(
     onFoldBotHand: () -> Unit,
     onNextBotHand: () -> Unit,
     onNewBotMatch: () -> Unit,
+    onSetBotPlayerCount: (Int) -> Unit,
     onSaveBotMatch: () -> Unit
 ) {
     val envidoRes = remember(state.userHand, state.vira) {
@@ -474,35 +478,46 @@ private fun BotTableContent(
     val florRes = remember(state.userHand, state.vira) {
         TrucoEngine.evaluateFlor(state.userHand, state.vira)
     }
+    val isPairs = state.playerCount == 4
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isCompact = maxHeight < 610.dp
-        val isVeryCompact = maxHeight < 520.dp
-        val tableCardW = when {
-            isVeryCompact -> 40.dp
-            isCompact -> 45.dp
-            else -> 54.dp
-        }
-        val viraCardW = when {
-            isVeryCompact -> 38.dp
-            isCompact -> 43.dp
-            else -> 52.dp
-        }
+        val isCompact = maxHeight < 650.dp
+        val isVeryCompact = maxHeight < 540.dp
         val handCardW = when {
-            isVeryCompact -> 58.dp
-            isCompact -> 66.dp
-            else -> 78.dp
+            isVeryCompact -> 54.dp
+            isPairs && isCompact -> 58.dp
+            isCompact -> 64.dp
+            else -> 74.dp
         }
-        val backCardW = if (isCompact) 16.dp else 20.dp
-        val sectionGap = if (isCompact) 6.dp else 10.dp
-        val feltPadV = if (isCompact) 8.dp else 12.dp
-        val zonePadV = if (isCompact) 6.dp else 8.dp
+        val sectionGap = if (isCompact) 5.dp else 8.dp
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(sectionGap),
             contentPadding = PaddingValues(bottom = 8.dp)
         ) {
+            // Mode selector: Solo (1 vs 1) or Parejas (2 vs 2)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = !isPairs,
+                        onClick = { onSetBotPlayerCount(2) },
+                        label = { Text("Solo (1 vs 1)", maxLines = 1) },
+                        modifier = Modifier.weight(1f).testTag("bot_mode_solo")
+                    )
+                    FilterChip(
+                        selected = isPairs,
+                        onClick = { onSetBotPlayerCount(4) },
+                        label = { Text("Parejas (2 vs 2)", maxLines = 1) },
+                        modifier = Modifier.weight(1f).testTag("bot_mode_pairs")
+                    )
+                }
+            }
+
             // Compact Scoreboard strip
             item {
                 Card(
@@ -513,12 +528,16 @@ private fun BotTableContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = if (isCompact) 6.dp else 10.dp),
+                            .padding(horizontal = 12.dp, vertical = if (isCompact) 5.dp else 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("Tú", style = MaterialTheme.typography.labelSmall, color = GoldBright)
+                            Text(
+                                if (isPairs) "Nosotros (Eq. A)" else "Tú",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = GoldBright
+                            )
                             Text(
                                 "${state.scoreA} / ${state.targetScore}",
                                 style = if (isCompact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
@@ -536,7 +555,11 @@ private fun BotTableContent(
                             )
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("Bot Criollo", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFB4AB))
+                            Text(
+                                if (isPairs) "Ellos (Eq. B)" else "Bot Criollo",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFFFB4AB)
+                            )
                             Text(
                                 "${state.scoreB} / ${state.targetScore}",
                                 style = if (isCompact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
@@ -548,190 +571,98 @@ private fun BotTableContent(
                 }
             }
 
-            // Card Table Area
+            // Realistic Truco Table (Wood rail + emerald baize felt + 2P or 4P cross-seated)
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(EmeraldFelt, EmeraldDeep)
-                            )
-                        )
-                        .padding(horizontal = 10.dp, vertical = feltPadV)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 10.dp)
-                    ) {
-                        val botPlayedCards = state.playedTricks.mapNotNull { it.second } + listOfNotNull(state.botPlayedCard)
-                        val userPlayedCards = state.playedTricks.mapNotNull { it.first } + listOfNotNull(state.userPlayedCard)
-
-                        // Bot zone: remaining face-down hand + Bot's own face-up played cards
-                        Surface(
-                            color = Color(0x22000000),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = zonePadV),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        "Bot Criollo",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFFFB4AB),
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        state.botHand.forEach { _ ->
-                                            CardBackView(width = backCardW)
-                                        }
-                                        if (state.botHand.isEmpty()) {
-                                            Text(
-                                                "0 en mano",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color(0xFFD6EDE3)
-                                            )
-                                        }
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (botPlayedCards.isEmpty()) {
-                                        Text(
-                                            "Sin cartas jugadas",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = Color(0x99D6EDE3),
-                                            modifier = Modifier.padding(vertical = 8.dp)
-                                        )
-                                    } else {
-                                        botPlayedCards.forEachIndexed { idx, card ->
-                                            val won = state.trickWinners.getOrNull(idx) == "B"
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                SpanishCardView(card = card, vira = state.vira, width = tableCardW)
-                                                Text(
-                                                    "${idx + 1}ª${if (won) " ✓" else ""}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (won) GoldBright else Color(0xFFD6EDE3),
-                                                    fontWeight = if (won) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Center strip: La Vira + Turn & Baza summary
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                SpanishCardView(card = state.vira, isVira = true, width = viraCardW)
-                                Text("Vira", style = MaterialTheme.typography.labelSmall, color = GoldBright)
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Surface(
-                                    color = Color(0x2EFFFFFF),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = when {
-                                            state.handFinished -> "Mano finalizada"
-                                            state.isUserTurn -> "Tu turno — toca una carta"
-                                            else -> "Turno del Bot..."
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                                if (state.trickWinners.isNotEmpty()) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        state.trickWinners.forEachIndexed { idx, w ->
-                                            val txt = when (w) {
-                                                "A" -> "B${idx + 1}: Tú"
-                                                "B" -> "B${idx + 1}: Bot"
-                                                else -> "B${idx + 1}: P"
-                                            }
-                                            Surface(color = Color(0x33FFFFFF), shape = RoundedCornerShape(999.dp)) {
-                                                Text(
-                                                    txt,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (w == "A") GoldBright else Color.White,
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // User zone: User's own face-up played cards
-                        Surface(
-                            color = Color(0x22000000),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = zonePadV),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    "Tus cartas en mesa",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = GoldBright,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (userPlayedCards.isEmpty()) {
-                                        Text(
-                                            "Tus cartas volteadas aparecerán aquí",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = Color(0x99D6EDE3),
-                                            modifier = Modifier.padding(vertical = 8.dp)
-                                        )
-                                    } else {
-                                        userPlayedCards.forEachIndexed { idx, card ->
-                                            val won = state.trickWinners.getOrNull(idx) == "A"
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                SpanishCardView(card = card, vira = state.vira, width = tableCardW)
-                                                Text(
-                                                    "${idx + 1}ª${if (won) " ✓" else ""}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (won) GoldBright else Color(0xFFD6EDE3),
-                                                    fontWeight = if (won) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                val wonA = remember(state.trickWinners) {
+                    state.trickWinners.mapIndexedNotNull { idx, w -> if (w == "A") idx else null }.toSet()
                 }
+                val wonB = remember(state.trickWinners) {
+                    state.trickWinners.mapIndexedNotNull { idx, w -> if (w == "B") idx else null }.toSet()
+                }
+                val seatPlayed: (Int) -> List<SpanishCard> = { seat ->
+                    state.playedBySeat.getOrNull(seat).orEmpty()
+                }
+                val seatRemaining: (Int) -> Int = { seat ->
+                    state.hands.getOrNull(seat)?.size ?: 0
+                }
+
+                val bottomSeat = TableSeatData(
+                    name = "Tú",
+                    team = "A",
+                    isYou = true,
+                    isTurn = !state.handFinished && state.turnSeat == 0 && state.pendingCall.isBlank(),
+                    isMano = state.manoSeat == 0,
+                    cardsRemaining = state.userHand.size,
+                    playedCards = seatPlayed(0),
+                    wonTrickIndices = wonA
+                )
+                val topSeat = if (isPairs) {
+                    TableSeatData(
+                        name = "Compa Criollo",
+                        team = "A",
+                        isTurn = !state.handFinished && state.turnSeat == 2 && state.pendingCall.isBlank(),
+                        isMano = state.manoSeat == 2,
+                        cardsRemaining = seatRemaining(2),
+                        playedCards = seatPlayed(2),
+                        wonTrickIndices = wonA
+                    )
+                } else {
+                    TableSeatData(
+                        name = "Bot Criollo",
+                        team = "B",
+                        isTurn = !state.handFinished && state.turnSeat == 1 && state.pendingCall.isBlank(),
+                        isMano = state.manoSeat == 1,
+                        cardsRemaining = seatRemaining(1),
+                        playedCards = seatPlayed(1),
+                        wonTrickIndices = wonB
+                    )
+                }
+                val rightSeat = if (isPairs) {
+                    TableSeatData(
+                        name = "Rival Der",
+                        team = "B",
+                        isTurn = !state.handFinished && state.turnSeat == 1 && state.pendingCall.isBlank(),
+                        isMano = state.manoSeat == 1,
+                        cardsRemaining = seatRemaining(1),
+                        playedCards = seatPlayed(1),
+                        wonTrickIndices = wonB
+                    )
+                } else null
+                val leftSeat = if (isPairs) {
+                    TableSeatData(
+                        name = "Rival Izq",
+                        team = "B",
+                        isTurn = !state.handFinished && state.turnSeat == 3 && state.pendingCall.isBlank(),
+                        isMano = state.manoSeat == 3,
+                        cardsRemaining = seatRemaining(3),
+                        playedCards = seatPlayed(3),
+                        wonTrickIndices = wonB
+                    )
+                } else null
+
+                val statusText = when {
+                    state.handFinished -> "Mano lista"
+                    state.pendingCall.isNotBlank() -> "¡${state.pendingCall.uppercase()}!"
+                    state.turnSeat == 0 -> if (isPairs) "Tu turno" else "Tu turno — toca una carta"
+                    isPairs -> when (state.turnSeat) {
+                        1 -> "Rival Der..."
+                        2 -> "Compa..."
+                        else -> "Rival Izq..."
+                    }
+                    else -> "Turno del Bot..."
+                }
+
+                TrucoTableView(
+                    vira = state.vira,
+                    bottomSeat = bottomSeat,
+                    topSeat = topSeat,
+                    leftSeat = leftSeat,
+                    rightSeat = rightSeat,
+                    myTeam = "A",
+                    trickWinners = state.trickWinners,
+                    statusText = statusText,
+                    isCompact = isCompact
+                )
             }
 
             // Pending Bot Chant Response
@@ -747,7 +678,7 @@ private fun BotTableContent(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                "Bot Criollo cantó: ¡${state.pendingCall.uppercase()}!",
+                                "${state.pendingCallerName.ifBlank { "Rival" }} cantó: ¡${state.pendingCall.uppercase()}!",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = EmeraldDeep,
                                 fontWeight = FontWeight.Bold
@@ -778,7 +709,12 @@ private fun BotTableContent(
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                if (state.winnerTeam == "A") "¡Ganaste la partida!" else "Bot Criollo ganó la partida",
+                                when {
+                                    state.winnerTeam == "A" && isPairs -> "¡Su pareja ganó la partida!"
+                                    state.winnerTeam == "A" -> "¡Ganaste la partida!"
+                                    isPairs -> "La pareja rival ganó la partida"
+                                    else -> "Bot Criollo ganó la partida"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = EmeraldDeep,
                                 fontWeight = FontWeight.Bold

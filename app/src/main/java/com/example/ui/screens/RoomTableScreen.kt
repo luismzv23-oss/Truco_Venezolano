@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -62,6 +63,8 @@ import com.example.domain.SpanishCard
 import com.example.domain.TrucoEngine
 import com.example.domain.TrucoRulesCatalog
 import com.example.ui.components.SpanishCardView
+import com.example.ui.components.TableSeatData
+import com.example.ui.components.TrucoTableView
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldFelt
 import com.example.ui.theme.GoldBright
@@ -222,265 +225,181 @@ fun RoomTableScreen(
                     }
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 680.dp),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Turn alert chip
-                    if (isMyTurn) {
-                        item {
-                            Surface(color = GoldBright, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = EmeraldDeep)
-                                    Text(
-                                        if (room.pendingCall.isNotBlank()) "¡Responde el canto de ${room.pendingCall.uppercase()}!"
-                                        else "¡Es tu turno de jugar!",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = EmeraldDeep,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val isCompact = maxHeight < 650.dp
+                    val handCardW = if (isCompact) 62.dp else 72.dp
+                    val myCardsCount = myHand?.cards?.size ?: 0
 
-                    // Score strip
-                    item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = EmeraldDeep),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text("Equipo A", style = MaterialTheme.typography.labelSmall, color = GoldBright)
-                                    Text("${room.scoreA}/${room.targetScore}", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
-                                }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        "Mano #${room.handNumber}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFD6EDE3)
-                                    )
-                                    Text(
-                                        "${room.playerUids.size}/${room.maxPlayers} jug.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = GoldBright
-                                    )
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text("Equipo B", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFB4AB))
-                                    Text("${room.scoreB}/${room.targetScore}", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-
-                    // Felt table
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(Brush.radialGradient(listOf(EmeraldFelt, EmeraldDeep)))
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    room.lastEvent,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = GoldBright
-                                )
-                                if (vira != null) {
-                                    val cardsByPlayer = remember(room.tableCards) {
-                                        val map = linkedMapOf<String, MutableList<SpanishCard>>()
-                                        room.tableCards.forEach { entry ->
-                                            val parts = entry.split(":")
-                                            val uid = parts.getOrNull(0)
-                                            val c = parts.getOrNull(1)?.let { SpanishCard.fromCode(it) }
-                                            if (!uid.isNullOrBlank() && c != null) {
-                                                map.getOrPut(uid) { mutableListOf() }.add(c)
-                                            }
-                                        }
-                                        map
-                                    }
-                                    val otherPlayerIndices = room.playerUids.indices.filter { room.playerUids[it] != currentUserId }
-
-                                    // Other players' zones (works for 2 and 4 players)
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        otherPlayerIndices.forEach { pIdx ->
-                                            val pUid = room.playerUids[pIdx]
-                                            val pName = room.playerNames.getOrElse(pIdx) { "Jugador" }
-                                            val pTeam = room.playerTeams.getOrElse(pIdx) { "B" }
-                                            val pCards = cardsByPlayer[pUid].orEmpty()
-                                            val isTurnNow = room.turnUid == pUid && room.status == "playing"
-                                            Surface(
-                                                color = Color(0x22000000),
-                                                shape = RoundedCornerShape(14.dp),
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Column(
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Text(
-                                                            "$pName (Eq. $pTeam)",
-                                                            style = MaterialTheme.typography.labelMedium,
-                                                            color = if (pTeam == "A") GoldBright else Color(0xFFFFB4AB),
-                                                            fontWeight = FontWeight.Bold
-                                                        )
-                                                        if (isTurnNow) {
-                                                            Text(
-                                                                "Su turno",
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = GoldBright
-                                                            )
-                                                        }
-                                                    }
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                        if (pCards.isEmpty()) {
-                                                            Text(
-                                                                "Sin cartas jugadas",
-                                                                style = MaterialTheme.typography.bodySmall,
-                                                                color = Color(0x99D6EDE3)
-                                                            )
-                                                        } else {
-                                                            pCards.forEachIndexed { cIdx, c ->
-                                                                val won = room.trickWinners.getOrNull(cIdx) == pTeam
-                                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                                    SpanishCardView(card = c, vira = vira, width = 44.dp)
-                                                                    Text(
-                                                                        "${cIdx + 1}ª${if (won) " ✓" else ""}",
-                                                                        style = MaterialTheme.typography.labelSmall,
-                                                                        color = if (won) GoldBright else Color(0xFFD6EDE3),
-                                                                        fontWeight = if (won) FontWeight.Bold else FontWeight.Normal
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // Center strip: La Vira + Baza results
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 680.dp)
+                            .align(Alignment.TopCenter),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 10.dp)
+                    ) {
+                        // Turn alert chip
+                        if (isMyTurn) {
+                            item {
+                                Surface(color = GoldBright, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            SpanishCardView(card = vira, isVira = true, width = 44.dp)
-                                            Text("La Vira", style = MaterialTheme.typography.labelSmall, color = GoldBright)
-                                        }
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                "Perico: ${TrucoEngine.pericoCard(vira).rankLabel} · Perica: ${TrucoEngine.pericaCard(vira).rankLabel}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color(0xFFD6EDE3)
-                                            )
-                                            if (room.trickWinners.isNotEmpty()) {
-                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    room.trickWinners.forEachIndexed { idx, w ->
-                                                        val label = when (w) {
-                                                            "A" -> "B${idx + 1}: Eq. A"
-                                                            "B" -> "B${idx + 1}: Eq. B"
-                                                            else -> "B${idx + 1}: P"
-                                                        }
-                                                        Surface(color = Color(0x33FFFFFF), shape = RoundedCornerShape(999.dp)) {
-                                                            Text(
-                                                                label,
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = Color.White,
-                                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
+                                        Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = EmeraldDeep, modifier = Modifier.size(18.dp))
+                                        Text(
+                                            if (room.pendingCall.isNotBlank()) "¡Responde el canto de ${room.pendingCall.uppercase()}!"
+                                            else "¡Es tu turno de jugar!",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = EmeraldDeep,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
+                                }
+                            }
+                        }
 
-                                    // Local player's own played-cards zone
-                                    val myPlayedCards = cardsByPlayer[currentUserId].orEmpty()
-                                    Surface(
-                                        color = Color(0x22000000),
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                "Tus cartas en mesa (Eq. $myTeam)",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = GoldBright,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                if (myPlayedCards.isEmpty()) {
-                                                    Text(
-                                                        "Tus cartas volteadas aparecerán aquí",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = Color(0x99D6EDE3)
-                                                    )
-                                                } else {
-                                                    myPlayedCards.forEachIndexed { cIdx, c ->
-                                                        val won = room.trickWinners.getOrNull(cIdx) == myTeam
-                                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                            SpanishCardView(card = c, vira = vira, width = 44.dp)
-                                                            Text(
-                                                                "${cIdx + 1}ª${if (won) " ✓" else ""}",
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = if (won) GoldBright else Color(0xFFD6EDE3),
-                                                                fontWeight = if (won) FontWeight.Bold else FontWeight.Normal
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
+                        // Score strip
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = EmeraldDeep),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (isCompact) 6.dp else 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text("Equipo A", style = MaterialTheme.typography.labelSmall, color = GoldBright)
+                                        Text("${room.scoreA}/${room.targetScore}", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            "Mano #${room.handNumber}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFD6EDE3)
+                                        )
+                                        Text(
+                                            "${room.playerUids.size}/${room.maxPlayers} jug.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = GoldBright
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("Equipo B", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFB4AB))
+                                        Text("${room.scoreB}/${room.targetScore}", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Realistic Truco Table (2P or 4P cross-seated relative to local player)
+                        item {
+                            if (vira != null) {
+                                val cardsByPlayer = remember(room.tableCards) {
+                                    val map = linkedMapOf<String, MutableList<SpanishCard>>()
+                                    room.tableCards.forEach { entry ->
+                                        val parts = entry.split(":")
+                                        val uid = parts.getOrNull(0)
+                                        val c = parts.getOrNull(1)?.let { SpanishCard.fromCode(it) }
+                                        if (!uid.isNullOrBlank() && c != null) {
+                                            map.getOrPut(uid) { mutableListOf() }.add(c)
                                         }
                                     }
-                                } else {
+                                    map
+                                }
+                                val wonA = remember(room.trickWinners) {
+                                    room.trickWinners.mapIndexedNotNull { idx, w -> if (w == "A") idx else null }.toSet()
+                                }
+                                val wonB = remember(room.trickWinners) {
+                                    room.trickWinners.mapIndexedNotNull { idx, w -> if (w == "B") idx else null }.toSet()
+                                }
+
+                                fun seatForIndex(idx: Int?, fallbackTeam: String, fallbackName: String): TableSeatData {
+                                    if (idx == null || idx !in room.playerUids.indices) {
+                                        return TableSeatData(
+                                            name = fallbackName,
+                                            team = fallbackTeam,
+                                            cardsRemaining = 0,
+                                            playedCards = emptyList()
+                                        )
+                                    }
+                                    val uid = room.playerUids[idx]
+                                    val team = room.playerTeams.getOrElse(idx) { fallbackTeam }
+                                    val played = cardsByPlayer[uid].orEmpty()
+                                    val isMe = uid == currentUserId
+                                    val remaining = if (isMe) myCardsCount else (3 - played.size).coerceAtLeast(0)
+                                    return TableSeatData(
+                                        name = if (isMe) "Tú" else room.playerNames.getOrElse(idx) { fallbackName },
+                                        team = team,
+                                        isYou = isMe,
+                                        isTurn = room.status == "playing" && room.turnUid == uid,
+                                        isMano = room.manoIndex.toInt() == idx,
+                                        cardsRemaining = remaining,
+                                        playedCards = played,
+                                        wonTrickIndices = if (team == "A") wonA else wonB
+                                    )
+                                }
+
+                                val isFour = room.maxPlayers >= 4
+                                val bottomSeat = seatForIndex(myIdx, myTeam, "Tú")
+                                val otherTeam = if (myTeam == "A") "B" else "A"
+
+                                val (topIdx, rightIdx, leftIdx) = remember(room.playerUids, room.playerTeams, myIdx, isFour, myTeam) {
+                                    if (!isFour) {
+                                        val other = room.playerUids.indices.firstOrNull { it != myIdx }
+                                        Triple(other, null, null)
+                                    } else if (room.playerUids.size >= 4) {
+                                        val r = (myIdx + 1) % 4
+                                        val t = (myIdx + 2) % 4
+                                        val l = (myIdx + 3) % 4
+                                        // Ensure teammate sits across whenever possible
+                                        val mate = room.playerUids.indices.firstOrNull { it != myIdx && room.playerTeams.getOrElse(it) { "" } == myTeam }
+                                        if (mate != null && mate != t) {
+                                            val rivals = room.playerUids.indices.filter { it != myIdx && it != mate }
+                                            Triple(mate, rivals.getOrNull(0), rivals.getOrNull(1))
+                                        } else {
+                                            Triple(t, r, l)
+                                        }
+                                    } else {
+                                        val mate = room.playerUids.indices.firstOrNull { it != myIdx && room.playerTeams.getOrElse(it) { "" } == myTeam }
+                                        val rivals = room.playerUids.indices.filter { it != myIdx && it != mate }
+                                        Triple(mate, rivals.getOrNull(0), rivals.getOrNull(1))
+                                    }
+                                }
+
+                                TrucoTableView(
+                                    vira = vira,
+                                    bottomSeat = bottomSeat,
+                                    topSeat = seatForIndex(topIdx, if (isFour) myTeam else otherTeam, if (isFour) "Compañero..." else "Esperando..."),
+                                    leftSeat = if (isFour) seatForIndex(leftIdx, otherTeam, "Rival...") else null,
+                                    rightSeat = if (isFour) seatForIndex(rightIdx, otherTeam, "Rival...") else null,
+                                    myTeam = myTeam,
+                                    trickWinners = room.trickWinners,
+                                    statusText = room.lastEvent,
+                                    isCompact = isCompact
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(24.dp))
+                                        .background(Brush.radialGradient(listOf(EmeraldFelt, EmeraldDeep)))
+                                        .padding(24.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
                                     Text(
                                         if (room.playerUids.size < 2) "Esperando a otro jugador para comenzar..."
                                         else "Pulsa Repartir Mano para iniciar.",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(vertical = 24.dp)
+                                        color = Color.White
                                     )
                                 }
                             }
                         }
-                    }
 
                     // Host Deal control
                     if (room.status != "finished" && room.playerUids.size >= 2 && (vira == null || myHand?.cards.isNullOrEmpty())) {
@@ -554,7 +473,7 @@ fun RoomTableScreen(
                                         SpanishCardView(
                                             card = card,
                                             vira = vira,
-                                            width = 70.dp,
+                                            width = handCardW,
                                             onClick = { onPlayCard(card.code) }
                                         )
                                     }
@@ -634,6 +553,7 @@ fun RoomTableScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
