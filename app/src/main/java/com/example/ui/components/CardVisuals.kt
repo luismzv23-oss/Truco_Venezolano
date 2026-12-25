@@ -176,78 +176,75 @@ fun SpanishCardView(
         selected -> GoldBright
         isVira -> GoldBurnished
         piece != PieceType.NONE -> GoldBright
-        else -> Color(0xFFD3C6AC)
+        else -> Color(0xFFCBBBA0)
     }
-    val borderWidth = if (selected || isVira || piece != PieceType.NONE) 2.5.dp else 1.2.dp
+    val borderWidth = if (selected || isVira || piece != PieceType.NONE) 2.2.dp else 1.1.dp
     val accent = suitColor(card.suit)
-
     val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    val cornerRadius = (width.value * 0.13f).coerceIn(6f, 12f).dp
+    val innerPad = (width.value * 0.055f).coerceIn(2f, 5f).dp
+    val isTiny = width < 48.dp
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = Color(0xFFFDF8EC),
+        shape = RoundedCornerShape(cornerRadius),
+        color = Color(0xFFFCF7E8),
         border = BorderStroke(borderWidth, borderColor),
-        shadowElevation = if (selected) 8.dp else 3.dp,
+        shadowElevation = if (selected) 7.dp else 3.dp,
         modifier = modifier
             .width(width)
             .aspectRatio(0.66f)
             .then(clickMod)
     ) {
-        Box(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-            // Subtle inner Spanish deck border frame
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .border(
-                        width = 0.8.dp,
-                        color = accent.copy(alpha = 0.32f),
-                        shape = RoundedCornerShape(8.dp)
-                    )
-            )
-            // Top-left rank
-            Text(
-                text = card.shortRank,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = (width.value * 0.21f).sp,
-                    fontWeight = FontWeight.ExtraBold
-                ),
-                color = accent,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 5.dp, top = 2.dp)
-            )
-            // Bottom-right rotated label (kept upright for quick scan)
-            Text(
-                text = card.shortRank,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = (width.value * 0.16f).sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = accent.copy(alpha = 0.85f),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 5.dp, bottom = 2.dp)
+        Box(modifier = Modifier.fillMaxSize().padding(innerPad)) {
+            // Authentic Spanish deck pinta border (0/1/2/3 gaps)
+            SpanishPintaBorder(
+                suit = card.suit,
+                modifier = Modifier.fillMaxSize()
             )
 
-            // Center suit & label
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.align(Alignment.Center)
+            // Full illustrated Spanish card artwork inside the pinta frame
+            SpanishCardFaceArt(
+                card = card,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        horizontal = if (isTiny) 2.dp else 5.dp,
+                        vertical = if (isTiny) 4.dp else 8.dp
+                    )
+            )
+
+            // Top-left rank with subtle ivory backing for readability
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 1.dp, top = 0.dp)
+                    .background(Color(0xEEFCF7E8), RoundedCornerShape(4.dp))
+                    .padding(horizontal = if (isTiny) 1.5.dp else 3.dp)
             ) {
-                SuitGlyph(
-                    suit = card.suit,
-                    modifier = Modifier.size(width * 0.42f)
+                Text(
+                    text = card.shortRank,
+                    fontSize = (width.value * 0.20f).coerceAtLeast(8.5f).sp,
+                    lineHeight = (width.value * 0.21f).coerceAtLeast(9.5f).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = accent
                 )
-                if (width >= 68.dp) {
-                    Spacer(Modifier.height(2.dp))
+            }
+
+            // Bottom-right rank (mirrored reference)
+            if (!isTiny) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 1.dp, bottom = 0.dp)
+                        .background(Color(0xEEFCF7E8), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 3.dp)
+                ) {
                     Text(
-                        text = card.rankLabel,
-                        fontSize = (width.value * 0.12f).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = EspressoInk.copy(alpha = 0.8f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = card.shortRank,
+                        fontSize = (width.value * 0.16f).coerceAtLeast(8f).sp,
+                        lineHeight = (width.value * 0.17f).coerceAtLeast(9f).sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accent.copy(alpha = 0.90f)
                     )
                 }
             }
@@ -270,15 +267,15 @@ fun SpanishCardView(
                     shape = RoundedCornerShape(999.dp),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(2.dp)
+                        .padding(1.dp)
                 ) {
                     Text(
                         text = badgeText,
-                        fontSize = (width.value * 0.085f).coerceAtLeast(7f).sp,
+                        fontSize = (width.value * 0.088f).coerceAtLeast(6.5f).sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = badgeFg,
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
                     )
                 }
             }
@@ -291,33 +288,54 @@ fun CardBackView(
     modifier: Modifier = Modifier,
     width: Dp = 56.dp
 ) {
+    val cornerRadius = (width.value * 0.14f).coerceIn(3f, 10f).dp
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = EmeraldDeep,
-        border = BorderStroke(2.dp, GoldBright),
+        shape = RoundedCornerShape(cornerRadius),
+        color = Color(0xFFFAF4E6),
+        border = BorderStroke(1.dp, Color(0xFFCBBBA0)),
         shadowElevation = 2.dp,
         modifier = modifier
             .width(width)
             .aspectRatio(0.66f)
     ) {
-        Box(
+        Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(4.dp)
-                .background(
-                    Brush.linearGradient(listOf(EmeraldFelt, EmeraldDeep)),
-                    RoundedCornerShape(6.dp)
-                )
-                .border(1.dp, GoldBright.copy(alpha = 0.55f), RoundedCornerShape(6.dp)),
-            contentAlignment = Alignment.Center
+                .padding((width.value * 0.07f).coerceAtLeast(1.5f).dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(width * 0.34f)
-                    .clip(CircleShape)
-                    .background(GoldBright.copy(alpha = 0.25f))
-                    .border(1.dp, GoldBright, CircleShape)
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+            val cy = h / 2f
+
+            // Classic Spanish deck crimson-burgundy back
+            drawRoundRect(
+                brush = Brush.linearGradient(listOf(Color(0xFF9E1B22), Color(0xFF6B1016))),
+                size = size,
+                cornerRadius = CornerRadius(w * 0.08f, w * 0.08f)
             )
+            // Gold lattice cross-hatch pattern
+            val step = (w / 4f).coerceAtLeast(3f)
+            val latticeColor = GoldBright.copy(alpha = 0.34f)
+            val strokeW = (w * 0.025f).coerceAtLeast(0.5f)
+            var offset = -h
+            while (offset < w + h) {
+                drawLine(latticeColor, Offset(offset, 0f), Offset(offset + h, h), strokeWidth = strokeW)
+                drawLine(latticeColor, Offset(offset + h, 0f), Offset(offset, h), strokeWidth = strokeW)
+                offset += step
+            }
+            // Gold inner frame
+            drawRoundRect(
+                color = GoldBright.copy(alpha = 0.85f),
+                topLeft = Offset(w * 0.08f, h * 0.06f),
+                size = Size(w * 0.84f, h * 0.88f),
+                cornerRadius = CornerRadius(w * 0.05f, w * 0.05f),
+                style = Stroke(width = (w * 0.045f).coerceAtLeast(0.7f))
+            )
+            // Central rosette medallion
+            drawCircle(color = Color(0xFF6B1016), radius = w * 0.22f, center = Offset(cx, cy))
+            drawCircle(color = GoldBright, radius = w * 0.22f, center = Offset(cx, cy), style = Stroke(width = (w * 0.045f).coerceAtLeast(0.7f)))
+            drawCircle(color = GoldBright.copy(alpha = 0.85f), radius = w * 0.09f, center = Offset(cx, cy))
         }
     }
 }
