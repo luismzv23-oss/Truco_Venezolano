@@ -76,6 +76,7 @@ import com.example.ui.screens.StatsScreen
 import com.example.ui.theme.TrucoCriolloTheme
 import com.example.viewmodel.TrucoViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -124,10 +125,15 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppContent(settingsStore: SettingsStore) {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val context = LocalContext.current
+    val isFirebaseReady = remember(context) { FirebaseApp.getApps(context).isNotEmpty() }
+    var currentUser by remember {
+        mutableStateOf(if (isFirebaseReady) Firebase.auth.currentUser else null)
+    }
     var isGuestMode by rememberSaveable { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(isFirebaseReady) {
+        if (!isFirebaseReady) return@DisposableEffect onDispose {}
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
             if (auth.currentUser != null) {
