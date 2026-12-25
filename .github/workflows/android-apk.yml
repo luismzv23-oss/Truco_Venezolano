@@ -35,9 +35,9 @@ jobs:
             mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
             rm -f /tmp/cmdline-tools.zip
             SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+            chmod +x "$SDKMANAGER"
           fi
 
-          chmod +x "$SDKMANAGER"
           (yes || true) | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null
           "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
 
