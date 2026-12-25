@@ -1,0 +1,322 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helper Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidStringList(lst, maxSize) {
+      return lst is list && lst.size() <= maxSize && (lst.size() == 0 || lst[0] is string);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['userId', 'displayName', 'gamesPlayed', 'gamesWon', 'pointsTotal', 'floresCount', 'trucosWon', 'envidosWon', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'displayName', 'email', 'gamesPlayed', 'gamesWon', 'pointsTotal', 'floresCount', 'trucosWon', 'envidosWon', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             data.gamesPlayed is int && data.gamesPlayed >= 0 && data.gamesPlayed <= 100000 &&
+             data.gamesWon is int && data.gamesWon >= 0 && data.gamesWon <= 100000 &&
+             data.pointsTotal is int && data.pointsTotal >= 0 && data.pointsTotal <= 10000000 &&
+             data.floresCount is int && data.floresCount >= 0 && data.floresCount <= 100000 &&
+             data.trucosWon is int && data.trucosWon >= 0 && data.trucosWon <= 500000 &&
+             data.envidosWon is int && data.envidosWon >= 0 && data.envidosWon <= 500000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMatchRecord(data) {
+      return data.keys().hasAll(['userId', 'mode', 'teamAName', 'teamBName', 'teamAPlayers', 'teamBPlayers', 'scoreA', 'scoreB', 'targetScore', 'winnerTeam', 'trucoPointsA', 'trucoPointsB', 'envidoPointsA', 'envidoPointsB', 'florPointsA', 'florPointsB', 'handsCount', 'durationSeconds', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'mode', 'teamAName', 'teamBName', 'teamAPlayers', 'teamBPlayers', 'scoreA', 'scoreB', 'targetScore', 'winnerTeam', 'trucoPointsA', 'trucoPointsB', 'envidoPointsA', 'envidoPointsB', 'florPointsA', 'florPointsB', 'handsCount', 'durationSeconds', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.mode in ['2P_SCOREKEEPER', '4P_SCOREKEEPER', '2P_ONLINE', '4P_ONLINE', '2P_BOT'] &&
+             data.teamAName is string && data.teamAName.size() >= 1 && data.teamAName.size() <= 40 &&
+             data.teamBName is string && data.teamBName.size() >= 1 && data.teamBName.size() <= 40 &&
+             isValidStringList(data.teamAPlayers, 2) &&
+             isValidStringList(data.teamBPlayers, 2) &&
+             data.scoreA is int && data.scoreA >= 0 && data.scoreA <= 100 &&
+             data.scoreB is int && data.scoreB >= 0 && data.scoreB <= 100 &&
+             data.targetScore in [12, 24] &&
+             data.winnerTeam in ['A', 'B'] &&
+             data.trucoPointsA is int && data.trucoPointsA >= 0 && data.trucoPointsA <= 100 &&
+             data.trucoPointsB is int && data.trucoPointsB >= 0 && data.trucoPointsB <= 100 &&
+             data.envidoPointsA is int && data.envidoPointsA >= 0 && data.envidoPointsA <= 100 &&
+             data.envidoPointsB is int && data.envidoPointsB >= 0 && data.envidoPointsB <= 100 &&
+             data.florPointsA is int && data.florPointsA >= 0 && data.florPointsA <= 100 &&
+             data.florPointsB is int && data.florPointsB >= 0 && data.florPointsB <= 100 &&
+             data.handsCount is int && data.handsCount >= 0 && data.handsCount <= 200 &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPlayerStat(data) {
+      return data.keys().hasAll(['userId', 'name', 'gamesPlayed', 'gamesWon', 'pointsScored', 'trucosWon', 'envidosWon', 'floresCount', 'pericoCount', 'streakCurrent', 'streakBest', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'name', 'gamesPlayed', 'gamesWon', 'pointsScored', 'trucosWon', 'envidosWon', 'floresCount', 'pericoCount', 'streakCurrent', 'streakBest', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             data.gamesPlayed is int && data.gamesPlayed >= 0 && data.gamesPlayed <= 100000 &&
+             data.gamesWon is int && data.gamesWon >= 0 && data.gamesWon <= 100000 &&
+             data.pointsScored is int && data.pointsScored >= 0 && data.pointsScored <= 10000000 &&
+             data.trucosWon is int && data.trucosWon >= 0 && data.trucosWon <= 500000 &&
+             data.envidosWon is int && data.envidosWon >= 0 && data.envidosWon <= 500000 &&
+             data.floresCount is int && data.floresCount >= 0 && data.floresCount <= 100000 &&
+             data.pericoCount is int && data.pericoCount >= 0 && data.pericoCount <= 100000 &&
+             data.streakCurrent is int && data.streakCurrent >= 0 && data.streakCurrent <= 10000 &&
+             data.streakBest is int && data.streakBest >= 0 && data.streakBest <= 10000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRoom(data) {
+      return data.keys().hasAll(['hostUid', 'roomCode', 'status', 'maxPlayers', 'targetScore', 'withFlor', 'playerUids', 'playerNames', 'playerTeams', 'scoreA', 'scoreB', 'handNumber', 'trickNumber', 'manoIndex', 'turnUid', 'viraCode', 'tableCards', 'trickWinners', 'trucoLevel', 'trucoCallerTeam', 'envidoState', 'envidoStake', 'envidoCallerTeam', 'florState', 'florCallerTeam', 'pendingCall', 'pendingFromTeam', 'pendingFromUid', 'lastEvent', 'winnerTeam', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['hostUid', 'roomCode', 'status', 'maxPlayers', 'targetScore', 'withFlor', 'playerUids', 'playerNames', 'playerTeams', 'scoreA', 'scoreB', 'handNumber', 'trickNumber', 'manoIndex', 'turnUid', 'viraCode', 'tableCards', 'trickWinners', 'trucoLevel', 'trucoCallerTeam', 'envidoState', 'envidoStake', 'envidoCallerTeam', 'florState', 'florCallerTeam', 'pendingCall', 'pendingFromTeam', 'pendingFromUid', 'lastEvent', 'winnerTeam', 'createdAt', 'updatedAt']) &&
+             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 10 &&
+             data.status in ['waiting', 'playing', 'finished'] &&
+             data.maxPlayers in [2, 4] &&
+             data.targetScore in [12, 24] &&
+             data.withFlor is bool &&
+             isValidStringList(data.playerUids, 4) && data.playerUids.size() >= 1 &&
+             isValidStringList(data.playerNames, 4) && data.playerNames.size() == data.playerUids.size() &&
+             isValidStringList(data.playerTeams, 4) && data.playerTeams.size() == data.playerUids.size() &&
+             data.scoreA is int && data.scoreA >= 0 && data.scoreA <= 100 &&
+             data.scoreB is int && data.scoreB >= 0 && data.scoreB <= 100 &&
+             data.handNumber is int && data.handNumber >= 0 && data.handNumber <= 500 &&
+             data.trickNumber is int && data.trickNumber >= 1 && data.trickNumber <= 3 &&
+             data.manoIndex is int && data.manoIndex >= 0 && data.manoIndex <= 3 &&
+             data.turnUid is string && data.turnUid.size() <= 128 &&
+             data.viraCode is string && data.viraCode.size() <= 10 &&
+             isValidStringList(data.tableCards, 12) &&
+             isValidStringList(data.trickWinners, 3) &&
+             data.trucoLevel is int && data.trucoLevel >= 0 && data.trucoLevel <= 4 &&
+             data.trucoCallerTeam in ['', 'A', 'B'] &&
+             data.envidoState is string && data.envidoState.size() <= 24 &&
+             data.envidoStake is int && data.envidoStake >= 0 && data.envidoStake <= 24 &&
+             data.envidoCallerTeam in ['', 'A', 'B'] &&
+             data.florState is string && data.florState.size() <= 24 &&
+             data.florCallerTeam in ['', 'A', 'B'] &&
+             data.pendingCall is string && data.pendingCall.size() <= 32 &&
+             data.pendingFromTeam in ['', 'A', 'B'] &&
+             data.pendingFromUid is string && data.pendingFromUid.size() <= 128 &&
+             data.lastEvent is string && data.lastEvent.size() <= 180 &&
+             data.winnerTeam in ['', 'A', 'B'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHand(data) {
+      return data.keys().hasAll(['hostUid', 'ownerUid', 'memberUids', 'cards', 'handNumber', 'updatedAt']) &&
+             data.keys().hasOnly(['hostUid', 'ownerUid', 'memberUids', 'cards', 'handNumber', 'updatedAt']) &&
+             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             isValidStringList(data.memberUids, 4) && data.memberUids.size() >= 1 &&
+             isValidStringList(data.cards, 3) &&
+             data.handNumber is int && data.handNumber >= 0 && data.handNumber <= 500 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['senderUid', 'senderName', 'text', 'memberUids', 'kind', 'createdAt']) &&
+             data.keys().hasOnly(['senderUid', 'senderName', 'text', 'memberUids', 'kind', 'createdAt']) &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 300 &&
+             isValidStringList(data.memberUids, 4) && data.memberUids.size() >= 1 &&
+             data.kind in ['text', 'chant', 'system'] &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- Collection: /users/{userId} (PII Isolated to Owner) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isOwner(userId);
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid;
+      allow update: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'gamesPlayed', 'gamesWon',
+                         'pointsTotal', 'floresCount', 'trucosWon', 'envidosWon', 'updatedAt'
+                       ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Subcollection: /users/{userId}/matches/{matchId}
+      match /matches/{matchId} {
+        allow get: if isValidId(matchId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(matchId) &&
+                         isOwner(userId) &&
+                         isValidMatchRecord(incoming()) &&
+                         incoming().userId == request.auth.uid;
+        allow update: if isValidId(matchId) &&
+                         isOwner(userId) &&
+                         isValidMatchRecord(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'teamAName', 'teamBName', 'scoreA', 'scoreB', 'updatedAt'
+                         ]);
+        allow delete: if isValidId(matchId) && isOwner(userId);
+      }
+
+      // Subcollection: /users/{userId}/players/{playerId}
+      match /players/{playerId} {
+        allow get: if isValidId(playerId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(playerId) &&
+                         isOwner(userId) &&
+                         isValidPlayerStat(incoming()) &&
+                         incoming().userId == request.auth.uid;
+        allow update: if isValidId(playerId) &&
+                         isOwner(userId) &&
+                         isValidPlayerStat(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'gamesPlayed', 'gamesWon', 'pointsScored', 'trucosWon',
+                           'envidosWon', 'floresCount', 'pericoCount', 'streakCurrent', 'streakBest', 'updatedAt'
+                         ]);
+        allow delete: if isValidId(playerId) && isOwner(userId);
+      }
+    }
+
+    // --- Collection: /rooms/{roomId} (Multiplayer, zero PII) ---
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId) && (
+        existing().status == 'waiting' ||
+        request.auth.uid in existing().playerUids
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.status == 'waiting' ||
+        request.auth.uid in resource.data.playerUids
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       isValidRoom(incoming()) &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().status == 'waiting' &&
+                       incoming().playerUids.size() == 1 &&
+                       incoming().playerUids[0] == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       isValidRoom(incoming()) &&
+                       existing().status != 'finished' &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().roomCode == existing().roomCode &&
+                       incoming().maxPlayers == existing().maxPlayers &&
+                       incoming().targetScore == existing().targetScore &&
+                       incoming().withFlor == existing().withFlor &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Join waiting room
+                         (
+                           existing().status == 'waiting' &&
+                           !(request.auth.uid in existing().playerUids) &&
+                           request.auth.uid in incoming().playerUids &&
+                           incoming().playerUids.size() == existing().playerUids.size() + 1 &&
+                           incoming().playerUids.size() <= existing().maxPlayers &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'playerUids', 'playerNames', 'playerTeams', 'status', 'lastEvent', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action: Active room member gameplay update
+                         (
+                           request.auth.uid in existing().playerUids &&
+                           incoming().playerUids == existing().playerUids &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'scoreA', 'scoreB', 'handNumber', 'trickNumber',
+                             'manoIndex', 'turnUid', 'viraCode', 'tableCards', 'trickWinners',
+                             'trucoLevel', 'trucoCallerTeam', 'envidoState', 'envidoStake',
+                             'envidoCallerTeam', 'florState', 'florCallerTeam', 'pendingCall',
+                             'pendingFromTeam', 'pendingFromUid', 'lastEvent', 'winnerTeam', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(roomId) && existing().hostUid == request.auth.uid;
+
+      // Subcollection: /rooms/{roomId}/hands/{handUid}
+      match /hands/{handUid} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(handUid) && (
+          request.auth.uid == handUid ||
+          request.auth.uid == existing().hostUid
+        );
+        allow list: if isSignedIn() && (
+          request.auth.uid == resource.data.ownerUid ||
+          request.auth.uid == resource.data.hostUid
+        );
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(handUid) &&
+                         isValidHand(incoming()) &&
+                         incoming().ownerUid == handUid &&
+                         (request.auth.uid == incoming().hostUid || request.auth.uid == handUid) &&
+                         request.auth.uid in incoming().memberUids;
+        allow update: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(handUid) &&
+                         isValidHand(incoming()) &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().hostUid == existing().hostUid &&
+                         (request.auth.uid == existing().hostUid || request.auth.uid == handUid) &&
+                         request.auth.uid in existing().memberUids &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'cards', 'handNumber', 'memberUids', 'updatedAt'
+                         ]);
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(handUid) && request.auth.uid == existing().hostUid;
+      }
+
+      // Subcollection: /rooms/{roomId}/messages/{messageId}
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(messageId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() &&
+                       request.auth.uid in resource.data.memberUids;
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(messageId) &&
+                         isValidChatMessage(incoming()) &&
+                         incoming().senderUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

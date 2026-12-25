@@ -1,0 +1,6 @@
+{
+  "name": "Truco Criollo",
+  "description": "Anotador, multijugador en línea con chat, estadísticas, gráficos y reglamento completo del Truco Venezolano.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

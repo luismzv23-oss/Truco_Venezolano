@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Truco Criollo</string>
+    <string name="notif_channel_turns_name">Turnos de Truco</string>
+    <string name="notif_channel_turns_desc">Avisos en tiempo real cuando sea tu turno o te canten una jugada en salas en línea.</string>
+    <string name="nav_scoreboard">Anotador</string>
+    <string name="nav_play">Jugar</string>
+    <string name="nav_history">Historial</string>
+    <string name="nav_stats">Stats</string>
+    <string name="nav_settings">Ajustes</string>
+    <string name="cd_rules_button">Abrir reglamento y señas</string>
+    <string name="cd_undo_button">Deshacer última anotación</string>
+    <string name="cd_reset_button">Reiniciar marcador</string>
+    <string name="cd_send_message">Enviar mensaje</string>
+    <string name="cd_close_dialog">Cerrar</string>
+</resources>

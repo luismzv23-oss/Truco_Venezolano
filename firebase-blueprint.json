@@ -1,0 +1,166 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil privado del jugador autenticado con sus estadísticas acumuladas.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID de Firebase Auth propietario del perfil." },
+        "displayName": { "type": "string", "description": "Nombre visible del jugador." },
+        "email": { "type": "string", "description": "Correo electrónico privado (solo visible por el propietario)." },
+        "gamesPlayed": { "type": "integer" },
+        "gamesWon": { "type": "integer" },
+        "pointsTotal": { "type": "integer" },
+        "floresCount": { "type": "integer" },
+        "trucosWon": { "type": "integer" },
+        "envidosWon": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "gamesPlayed", "gamesWon", "pointsTotal", "floresCount", "trucosWon", "envidosWon", "createdAt", "updatedAt"]
+    },
+    "MatchRecord": {
+      "title": "MatchRecord",
+      "description": "Registro histórico de una partida de Truco Venezolano.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "mode": { "type": "string", "enum": ["2P_SCOREKEEPER", "4P_SCOREKEEPER", "2P_ONLINE", "4P_ONLINE", "2P_BOT"] },
+        "teamAName": { "type": "string" },
+        "teamBName": { "type": "string" },
+        "teamAPlayers": { "type": "array", "description": "Hasta 2 nombres de jugadores." },
+        "teamBPlayers": { "type": "array", "description": "Hasta 2 nombres de jugadores." },
+        "scoreA": { "type": "integer" },
+        "scoreB": { "type": "integer" },
+        "targetScore": { "type": "integer" },
+        "winnerTeam": { "type": "string", "enum": ["A", "B"] },
+        "trucoPointsA": { "type": "integer" },
+        "trucoPointsB": { "type": "integer" },
+        "envidoPointsA": { "type": "integer" },
+        "envidoPointsB": { "type": "integer" },
+        "florPointsA": { "type": "integer" },
+        "florPointsB": { "type": "integer" },
+        "handsCount": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "mode", "teamAName", "teamBName", "teamAPlayers", "teamBPlayers", "scoreA", "scoreB", "targetScore", "winnerTeam", "trucoPointsA", "trucoPointsB", "envidoPointsA", "envidoPointsB", "florPointsA", "florPointsB", "handsCount", "durationSeconds", "createdAt", "updatedAt"]
+    },
+    "PlayerStat": {
+      "title": "PlayerStat",
+      "description": "Estadísticas acumuladas por jugador registrado por el usuario.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "gamesPlayed": { "type": "integer" },
+        "gamesWon": { "type": "integer" },
+        "pointsScored": { "type": "integer" },
+        "trucosWon": { "type": "integer" },
+        "envidosWon": { "type": "integer" },
+        "floresCount": { "type": "integer" },
+        "pericoCount": { "type": "integer" },
+        "streakCurrent": { "type": "integer" },
+        "streakBest": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "name", "gamesPlayed", "gamesWon", "pointsScored", "trucosWon", "envidosWon", "floresCount", "pericoCount", "streakCurrent", "streakBest", "createdAt", "updatedAt"]
+    },
+    "MultiplayerRoom": {
+      "title": "MultiplayerRoom",
+      "description": "Sala multijugador en línea de Truco Venezolano (2 o 4 jugadores, sin PII).",
+      "type": "object",
+      "properties": {
+        "hostUid": { "type": "string" },
+        "roomCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["waiting", "playing", "finished"] },
+        "maxPlayers": { "type": "integer" },
+        "targetScore": { "type": "integer" },
+        "withFlor": { "type": "boolean" },
+        "playerUids": { "type": "array", "description": "Lista acotada (máx 4) de UIDs en la sala." },
+        "playerNames": { "type": "array", "description": "Lista acotada (máx 4) de nombres visibles." },
+        "playerTeams": { "type": "array", "description": "Lista acotada (máx 4) de equipo A o B." },
+        "scoreA": { "type": "integer" },
+        "scoreB": { "type": "integer" },
+        "handNumber": { "type": "integer" },
+        "trickNumber": { "type": "integer" },
+        "manoIndex": { "type": "integer" },
+        "turnUid": { "type": "string" },
+        "viraCode": { "type": "string" },
+        "tableCards": { "type": "array", "description": "Cartas sobre la mesa (máx 4)." },
+        "trickWinners": { "type": "array", "description": "Ganadores de cada baza (máx 3)." },
+        "trucoLevel": { "type": "integer" },
+        "trucoCallerTeam": { "type": "string" },
+        "envidoState": { "type": "string" },
+        "envidoStake": { "type": "integer" },
+        "envidoCallerTeam": { "type": "string" },
+        "florState": { "type": "string" },
+        "florCallerTeam": { "type": "string" },
+        "pendingCall": { "type": "string" },
+        "pendingFromTeam": { "type": "string" },
+        "pendingFromUid": { "type": "string" },
+        "lastEvent": { "type": "string" },
+        "winnerTeam": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["hostUid", "roomCode", "status", "maxPlayers", "targetScore", "withFlor", "playerUids", "playerNames", "playerTeams", "scoreA", "scoreB", "handNumber", "trickNumber", "manoIndex", "turnUid", "viraCode", "tableCards", "trickWinners", "trucoLevel", "trucoCallerTeam", "envidoState", "envidoStake", "envidoCallerTeam", "florState", "florCallerTeam", "pendingCall", "pendingFromTeam", "pendingFromUid", "lastEvent", "winnerTeam", "createdAt", "updatedAt"]
+    },
+    "PlayerHand": {
+      "title": "PlayerHand",
+      "description": "Mano privada de 3 cartas para un jugador en una sala multijugador.",
+      "type": "object",
+      "properties": {
+        "hostUid": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array", "description": "Lista denormalizada de UIDs de la sala (máx 4)." },
+        "cards": { "type": "array", "description": "Hasta 3 códigos de cartas españolas." },
+        "handNumber": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["hostUid", "ownerUid", "memberUids", "cards", "handNumber", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Mensaje de chat integrado o aviso de canto dentro de una sala.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "memberUids": { "type": "array", "description": "Lista denormalizada de UIDs de la sala (máx 4)." },
+        "kind": { "type": "string", "enum": ["text", "chant", "system"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["senderUid", "senderName", "text", "memberUids", "kind", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfil privado del jugador autenticado."
+    },
+    "/users/{userId}/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchRecord" },
+      "description": "Historial personal de partidas."
+    },
+    "/users/{userId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerStat" },
+      "description": "Estadísticas detalladas de jugadores guardados."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/MultiplayerRoom" },
+      "description": "Salas de juego multijugador en línea."
+    },
+    "/rooms/{roomId}/hands/{handUid}": {
+      "schema": { "$ref": "#/entities/PlayerHand" },
+      "description": "Cartas privadas de cada jugador en la sala."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Mensajes de chat integrado en la sala."
+    }
+  }
+}
