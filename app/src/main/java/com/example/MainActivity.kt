@@ -362,7 +362,6 @@ private fun AuthenticatedApp(
                                 onFoldBotHand = trucoVm::userFoldBotHand,
                                 onNextBotHand = trucoVm::dealNextBotHand,
                                 onNewBotMatch = { trucoVm.startNewBotMatch() },
-                                onSetBotPlayerCount = trucoVm::setBotPlayerCount,
                                 onSaveBotMatch = trucoVm::saveBotMatch,
                                 onCreateRoom = { maxP, target, flor ->
                                     trucoVm.createOnlineRoom(maxP, target, flor) {

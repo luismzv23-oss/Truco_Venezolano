@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -97,7 +99,6 @@ fun PlayScreen(
     onFoldBotHand: () -> Unit,
     onNextBotHand: () -> Unit,
     onNewBotMatch: () -> Unit,
-    onSetBotPlayerCount: (Int) -> Unit,
     onSaveBotMatch: () -> Unit,
     onCreateRoom: (maxPlayers: Int, targetScore: Int, withFlor: Boolean) -> Unit,
     onJoinRoom: (MultiplayerRoom) -> Unit,
@@ -177,7 +178,6 @@ fun PlayScreen(
                     onFoldBotHand = onFoldBotHand,
                     onNextBotHand = onNextBotHand,
                     onNewBotMatch = onNewBotMatch,
-                    onSetBotPlayerCount = onSetBotPlayerCount,
                     onSaveBotMatch = onSaveBotMatch
                 )
             }
@@ -469,7 +469,6 @@ private fun BotTableContent(
     onFoldBotHand: () -> Unit,
     onNextBotHand: () -> Unit,
     onNewBotMatch: () -> Unit,
-    onSetBotPlayerCount: (Int) -> Unit,
     onSaveBotMatch: () -> Unit
 ) {
     val envidoRes = remember(state.userHand, state.vira) {
@@ -496,28 +495,6 @@ private fun BotTableContent(
             verticalArrangement = Arrangement.spacedBy(sectionGap),
             contentPadding = PaddingValues(bottom = 8.dp)
         ) {
-            // Mode selector: Solo (1 vs 1) or Parejas (2 vs 2)
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilterChip(
-                        selected = !isPairs,
-                        onClick = { onSetBotPlayerCount(2) },
-                        label = { Text("Solo (1 vs 1)", maxLines = 1) },
-                        modifier = Modifier.weight(1f).testTag("bot_mode_solo")
-                    )
-                    FilterChip(
-                        selected = isPairs,
-                        onClick = { onSetBotPlayerCount(4) },
-                        label = { Text("Parejas (2 vs 2)", maxLines = 1) },
-                        modifier = Modifier.weight(1f).testTag("bot_mode_pairs")
-                    )
-                }
-            }
-
             // Compact Scoreboard strip
             item {
                 Card(
@@ -661,6 +638,9 @@ private fun BotTableContent(
                     myTeam = "A",
                     trickWinners = state.trickWinners,
                     statusText = statusText,
+                    scoreA = state.scoreA,
+                    scoreB = state.scoreB,
+                    targetScore = state.targetScore,
                     isCompact = isCompact
                 )
             }
@@ -781,15 +761,29 @@ private fun BotTableContent(
                             }
                         }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 2.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            state.userHand.forEach { card ->
+                            val handCount = state.userHand.size
+                            state.userHand.forEachIndexed { idx, card ->
+                                val fanRot = when (handCount) {
+                                    3 -> listOf(-7f, 0f, 7f)[idx]
+                                    2 -> listOf(-5f, 5f)[idx]
+                                    else -> 0f
+                                }
+                                val arcLift = if (handCount == 3 && idx == 1) (-5).dp else 0.dp
                                 SpanishCardView(
                                     card = card,
                                     vira = state.vira,
                                     width = handCardW,
-                                    onClick = { onPlayCard(card) }
+                                    onClick = { onPlayCard(card) },
+                                    modifier = Modifier
+                                        .padding(horizontal = if (handCount == 3) 4.dp else 8.dp)
+                                        .offset(y = arcLift)
+                                        .graphicsLayer { rotationZ = fanRot }
                                 )
                             }
                         }
@@ -844,22 +838,6 @@ private fun BotTableContent(
                 }
             }
         }
-
-            // Event log
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("Últimas jugadas", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        state.log.take(4).forEach { line ->
-                            Text("• $line", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            }
         }
     }
 }

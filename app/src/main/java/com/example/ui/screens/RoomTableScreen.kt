@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -380,6 +382,9 @@ fun RoomTableScreen(
                                     myTeam = myTeam,
                                     trickWinners = room.trickWinners,
                                     statusText = room.lastEvent,
+                                    scoreA = room.scoreA.toInt(),
+                                    scoreB = room.scoreB.toInt(),
+                                    targetScore = room.targetScore.toInt(),
                                     isCompact = isCompact
                                 )
                             } else {
@@ -466,15 +471,29 @@ fun RoomTableScreen(
                                     )
                                 }
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp, bottom = 2.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    myCards.forEach { card ->
+                                    val handCount = myCards.size
+                                    myCards.forEachIndexed { idx, card ->
+                                        val fanRot = when (handCount) {
+                                            3 -> listOf(-7f, 0f, 7f)[idx]
+                                            2 -> listOf(-5f, 5f)[idx]
+                                            else -> 0f
+                                        }
+                                        val arcLift = if (handCount == 3 && idx == 1) (-5).dp else 0.dp
                                         SpanishCardView(
                                             card = card,
                                             vira = vira,
                                             width = handCardW,
-                                            onClick = { onPlayCard(card.code) }
+                                            onClick = { onPlayCard(card.code) },
+                                            modifier = Modifier
+                                                .padding(horizontal = if (handCount == 3) 4.dp else 8.dp)
+                                                .offset(y = arcLift)
+                                                .graphicsLayer { rotationZ = fanRot }
                                         )
                                     }
                                 }

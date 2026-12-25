@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -54,14 +55,25 @@ data class TableSeatData(
     val wonTrickIndices: Set<Int> = emptySet()
 )
 
-private val WoodLight = Color(0xFF6B3D20)
-private val WoodDark = Color(0xFF3A1F10)
-private val FeltHighlight = Color(0xFF157A54)
+private val WoodLight = Color(0xFF7A4522)
+private val WoodMid = Color(0xFF532B14)
+private val WoodDark = Color(0xFF2D1609)
+private val FeltCenter = Color(0xFF1A845A)
+private val FeltOuter = Color(0xFF0A4A32)
+private val StoneMalaLit = Color(0xFFE07A3A)
+private val StoneMalaShade = Color(0xFF8C3B14)
+private val StoneBuenaLit = Color(0xFFF6D365)
+private val StoneBuenaShade = Color(0xFFA67910)
+private val StoneEmpty = Color(0x45041E14)
+private val RivalCoral = Color(0xFFFFB4AB)
 
 /**
- * Mesa visual realista de Truco Venezolano con borde de madera caoba,
- * filete dorado y paño verde esmeralda.
- * Soporta asientos para 2 jugadores (Solo 1 vs 1) y 4 jugadores (Parejas 2 vs 2 cruzados).
+ * Mesa cenital auténtica de Truco Venezolano:
+ * - Borde de madera caoba biselada con tachuelas de bronce
+ * - Paño verde esmeralda sin recuadros oscuros alrededor de los jugadores
+ * - Cartas boca abajo en abanico y cartas jugadas tiradas directamente sobre el paño con ligera inclinación
+ * - Mazo en el centro con La Vira asomada de costado debajo del mazo
+ * - Piedras físicas (Malas y Buenas) sobre el paño para llevar el tanteo
  */
 @Composable
 fun TrucoTableView(
@@ -73,150 +85,252 @@ fun TrucoTableView(
     myTeam: String = "A",
     trickWinners: List<String> = emptyList(),
     statusText: String = "",
+    scoreA: Int = 0,
+    scoreB: Int = 0,
+    targetScore: Int = 24,
     isCompact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isFourPlayers = leftSeat != null && rightSeat != null
+    val ourScore = if (myTeam == "A") scoreA else scoreB
+    val rivalScore = if (myTeam == "A") scoreB else scoreA
+
+    val outerCorner = if (isFourPlayers) 54.dp else 44.dp
+    val innerCorner = if (isFourPlayers) 46.dp else 36.dp
+
     val tableCardW = when {
         isFourPlayers && isCompact -> 34.dp
         isFourPlayers -> 38.dp
-        isCompact -> 44.dp
-        else -> 52.dp
+        isCompact -> 46.dp
+        else -> 54.dp
     }
     val viraW = when {
-        isFourPlayers && isCompact -> 38.dp
-        isFourPlayers -> 44.dp
-        isCompact -> 44.dp
-        else -> 52.dp
+        isFourPlayers && isCompact -> 32.dp
+        isFourPlayers -> 36.dp
+        isCompact -> 40.dp
+        else -> 46.dp
     }
-    val backW = if (isFourPlayers) 12.dp else 15.dp
+    val backW = when {
+        isFourPlayers && isCompact -> 17.dp
+        isFourPlayers -> 19.dp
+        isCompact -> 20.dp
+        else -> 24.dp
+    }
 
-    // Outer mahogany wood rail
+    // Outer beveled mahogany wood frame
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(6.dp, RoundedCornerShape(if (isFourPlayers) 34.dp else 28.dp))
-            .clip(RoundedCornerShape(if (isFourPlayers) 34.dp else 28.dp))
+            .shadow(10.dp, RoundedCornerShape(outerCorner))
+            .clip(RoundedCornerShape(outerCorner))
             .background(
                 Brush.linearGradient(
-                    colors = listOf(WoodLight, WoodDark, Color(0xFF553018), WoodDark)
+                    colors = listOf(WoodLight, WoodMid, WoodDark, WoodMid, WoodLight)
                 )
             )
             .border(
-                width = 1.dp,
-                color = GoldBurnished.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(if (isFourPlayers) 34.dp else 28.dp)
+                width = 1.4.dp,
+                brush = Brush.linearGradient(
+                    listOf(GoldBright.copy(alpha = 0.65f), GoldBurnished.copy(alpha = 0.35f), GoldBright.copy(alpha = 0.55f))
+                ),
+                shape = RoundedCornerShape(outerCorner)
             )
-            .padding(7.dp)
+            .padding(if (isCompact) 7.dp else 9.dp)
     ) {
+        // Subtle brass studs positioned along the wood frame corners/midpoints
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val pad = 3.5.dp.toPx()
+            val studOffsets = listOf(
+                Offset(size.width * 0.25f, pad),
+                Offset(size.width * 0.75f, pad),
+                Offset(size.width * 0.25f, size.height - pad),
+                Offset(size.width * 0.75f, size.height - pad),
+                Offset(pad, size.height * 0.5f),
+                Offset(size.width - pad, size.height * 0.5f)
+            )
+            studOffsets.forEach { center ->
+                drawCircle(Color(0x66000000), radius = 2.6.dp.toPx(), center = center + Offset(0.5f, 0.7f))
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(Color(0xFFFFEBA0), GoldBurnished),
+                        center = center - Offset(0.6f, 0.6f),
+                        radius = 3.dp.toPx()
+                    ),
+                    radius = 2.2.dp.toPx(),
+                    center = center
+                )
+            }
+        }
+
         // Inner emerald baize felt surface
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(if (isFourPlayers) 28.dp else 22.dp))
+                .clip(RoundedCornerShape(innerCorner))
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(FeltHighlight, EmeraldFelt, EmeraldDeep)
+                        colors = listOf(FeltCenter, EmeraldFelt, FeltOuter, Color(0xFF062C1E))
                     )
                 )
                 .border(
                     width = 1.5.dp,
-                    color = GoldBright.copy(alpha = 0.42f),
-                    shape = RoundedCornerShape(if (isFourPlayers) 28.dp else 22.dp)
+                    color = GoldBright.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(innerCorner)
                 )
         ) {
-            // Subtle table inlay lines (like a classic felt gaming table)
+            // Felt texture, stitched gold oval, inner rim shadow & subtle center compass medallion
             Canvas(modifier = Modifier.matchParentSize()) {
-                val inset = 12.dp.toPx()
+                val inset = 9.dp.toPx()
+                val cr = (innerCorner - 8.dp).toPx().coerceAtLeast(16.dp.toPx())
+
+                // Inner rim depth shadow from wood rail
                 drawRoundRect(
-                    color = GoldBright.copy(alpha = 0.14f),
+                    color = Color(0x55000000),
+                    topLeft = Offset.Zero,
+                    size = size,
+                    cornerRadius = CornerRadius(innerCorner.toPx(), innerCorner.toPx()),
+                    style = Stroke(width = 8.dp.toPx())
+                )
+
+                // Subtle stitched gold table track line
+                drawRoundRect(
+                    color = GoldBright.copy(alpha = 0.16f),
                     topLeft = Offset(inset, inset),
                     size = Size(size.width - inset * 2, size.height - inset * 2),
-                    cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
+                    cornerRadius = CornerRadius(cr, cr),
                     style = Stroke(width = 1.dp.toPx())
                 )
-                // Center circular medallion ring
+
+                // Subtle woven diagonal baize grain lines
+                val step = 18.dp.toPx()
+                var x = -size.height
+                while (x < size.width + size.height) {
+                    drawLine(
+                        color = Color(0x09FFFFFF),
+                        start = Offset(x, 0f),
+                        end = Offset(x + size.height, size.height),
+                        strokeWidth = 0.8.dp.toPx()
+                    )
+                    x += step
+                }
+
+                // Soft central medallion ring underneath the deck
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val medR = minOf(size.width, size.height) * 0.21f
                 drawCircle(
-                    color = GoldBright.copy(alpha = 0.12f),
-                    radius = minOf(size.width, size.height) * 0.22f,
-                    center = Offset(size.width / 2f, size.height / 2f),
+                    color = GoldBright.copy(alpha = 0.11f),
+                    radius = medR,
+                    center = center,
                     style = Stroke(width = 1.2.dp.toPx())
+                )
+                drawCircle(
+                    color = GoldBright.copy(alpha = 0.06f),
+                    radius = medR * 0.78f,
+                    center = center,
+                    style = Stroke(width = 0.8.dp.toPx())
                 )
             }
 
+            // Corner physical stone clusters (piedras) directly on the emerald felt
+            if (targetScore > 0) {
+                TableStonesCluster(
+                    score = rivalScore,
+                    targetScore = targetScore,
+                    isOurTeam = false,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = if (isFourPlayers) 10.dp else 8.dp, end = if (isFourPlayers) 16.dp else 14.dp)
+                )
+                TableStonesCluster(
+                    score = ourScore,
+                    targetScore = targetScore,
+                    isOurTeam = true,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(bottom = if (isFourPlayers) 10.dp else 8.dp, start = if (isFourPlayers) 16.dp else 14.dp)
+                )
+            }
+
+            // Direct-on-felt layout (no dark rectangular seat cards!)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        horizontal = if (isFourPlayers) 8.dp else 10.dp,
+                        horizontal = if (isFourPlayers) 8.dp else 14.dp,
                         vertical = if (isCompact) 7.dp else 10.dp
                     ),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 8.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 7.dp)
             ) {
                 // TOP SEAT (Rival in 1v1, Teammate across in 2v2)
-                HorizontalPlayerSeat(
+                BoxlessHorizontalSeat(
                     seat = topSeat,
                     vira = vira,
                     isAlly = topSeat.team == myTeam,
                     cardWidth = tableCardW,
                     backWidth = backW,
-                    compact = isCompact
+                    isTop = true,
+                    compact = isCompact,
+                    showBackCards = true
                 )
 
-                // MIDDLE AREA: either [Left | Center Vira | Right] (2v2) or [Center Vira + Status] (1v1)
+                // MIDDLE: [Left Seat | Deck + La Vira | Right Seat] (2v2) or [Deck + La Vira | Status] (1v1)
                 if (isFourPlayers) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SidePlayerSeat(
+                        BoxlessSideSeat(
                             seat = leftSeat!!,
                             vira = vira,
                             isAlly = leftSeat.team == myTeam,
                             cardWidth = tableCardW,
                             backWidth = backW,
+                            isLeft = true,
                             modifier = Modifier.weight(1f)
                         )
-                        CenterTableMedallion(
+                        DeckWithViraCenter(
                             vira = vira,
                             myTeam = myTeam,
                             trickWinners = trickWinners,
                             statusText = statusText,
                             viraWidth = viraW,
                             isFourPlayers = true,
-                            modifier = Modifier.padding(horizontal = 4.dp)
+                            modifier = Modifier.padding(horizontal = 3.dp)
                         )
-                        SidePlayerSeat(
+                        BoxlessSideSeat(
                             seat = rightSeat!!,
                             vira = vira,
                             isAlly = rightSeat.team == myTeam,
                             cardWidth = tableCardW,
                             backWidth = backW,
-                            alignEnd = true,
+                            isLeft = false,
                             modifier = Modifier.weight(1f)
                         )
                     }
                 } else {
-                    CenterTableMedallion(
+                    DeckWithViraCenter(
                         vira = vira,
                         myTeam = myTeam,
                         trickWinners = trickWinners,
                         statusText = statusText,
                         viraWidth = viraW,
                         isFourPlayers = false,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = if (isCompact) 1.dp else 3.dp)
                     )
                 }
 
                 // BOTTOM SEAT (Always YOU)
-                HorizontalPlayerSeat(
+                BoxlessHorizontalSeat(
                     seat = bottomSeat,
                     vira = vira,
                     isAlly = true,
                     cardWidth = tableCardW,
                     backWidth = backW,
+                    isTop = false,
                     compact = isCompact,
                     showBackCards = false
                 )
@@ -226,213 +340,257 @@ fun TrucoTableView(
 }
 
 @Composable
-private fun HorizontalPlayerSeat(
+private fun BoxlessHorizontalSeat(
     seat: TableSeatData,
     vira: SpanishCard?,
     isAlly: Boolean,
     cardWidth: Dp,
     backWidth: Dp,
+    isTop: Boolean,
     compact: Boolean,
-    showBackCards: Boolean = true
+    showBackCards: Boolean
 ) {
-    val accent = if (seat.isYou || isAlly) GoldBright else Color(0xFFFFB4AB)
-    val bgTint = when {
-        seat.isTurn -> GoldBright.copy(alpha = 0.16f)
-        else -> Color(0x2A000000)
-    }
-    Surface(
-        color = bgTint,
-        shape = RoundedCornerShape(14.dp),
-        border = if (seat.isTurn) BorderStroke(1.2.dp, GoldBright.copy(alpha = 0.85f)) else null,
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = if (compact) 4.dp else 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+        if (isTop) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    SeatAvatarBadge(
-                        name = seat.name,
-                        accent = if (isAlly) EmeraldFelt else CrimsonSuit,
-                        isTurn = seat.isTurn
-                    )
-                    Text(
-                        text = buildString {
-                            append(seat.name)
-                            if (seat.isMano) append(" · Mano")
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accent,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (seat.isTurn) {
-                        Surface(color = GoldBright, shape = RoundedCornerShape(999.dp)) {
-                            Text(
-                                "Turno",
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = EmeraldDeep,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
-                }
-                if (showBackCards) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        repeat(seat.cardsRemaining.coerceIn(0, 3)) {
-                            CardBackView(width = backWidth)
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "Eq. ${seat.team}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFD6EDE3)
+                SeatPillBadge(
+                    seat = seat,
+                    isAlly = isAlly,
+                    maxNameChars = 14
+                )
+                if (showBackCards && seat.cardsRemaining > 0) {
+                    FannedCardBacks(
+                        count = seat.cardsRemaining,
+                        cardWidth = backWidth,
+                        fanDirection = FanDirection.DOWN
                     )
                 }
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (seat.playedCards.isEmpty()) {
-                    Text(
-                        text = if (seat.isYou) "Tus cartas volteadas quedarán aquí" else "Sin cartas en mesa",
-                        fontSize = 11.sp,
-                        color = Color(0x99D6EDE3),
-                        modifier = Modifier.padding(vertical = if (compact) 4.dp else 8.dp)
-                    )
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        seat.playedCards.forEachIndexed { idx, card ->
-                            val won = idx in seat.wonTrickIndices
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                SpanishCardView(
-                                    card = card,
-                                    vira = vira,
-                                    selected = won,
-                                    width = cardWidth
-                                )
-                                Text(
-                                    "${idx + 1}ª${if (won) " ✓" else ""}",
-                                    fontSize = 10.sp,
-                                    color = if (won) GoldBright else Color(0xFFD6EDE3),
-                                    fontWeight = if (won) FontWeight.Bold else FontWeight.Normal
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            TossedPlayedCards(
+                cards = seat.playedCards,
+                vira = vira,
+                wonTrickIndices = seat.wonTrickIndices,
+                cardWidth = cardWidth,
+                seatSeed = if (isAlly) 2 else 1,
+                compact = compact,
+                emptyHint = ""
+            )
+        } else {
+            TossedPlayedCards(
+                cards = seat.playedCards,
+                vira = vira,
+                wonTrickIndices = seat.wonTrickIndices,
+                cardWidth = cardWidth,
+                seatSeed = 0,
+                compact = compact,
+                emptyHint = "Tira tu carta aquí"
+            )
+            SeatPillBadge(
+                seat = seat,
+                isAlly = isAlly,
+                maxNameChars = 14,
+                trailingLabel = "Eq. ${seat.team}"
+            )
         }
     }
 }
 
 @Composable
-private fun SidePlayerSeat(
+private fun BoxlessSideSeat(
     seat: TableSeatData,
     vira: SpanishCard?,
     isAlly: Boolean,
     cardWidth: Dp,
     backWidth: Dp,
-    alignEnd: Boolean = false,
+    isLeft: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val accent = if (isAlly) GoldBright else Color(0xFFFFB4AB)
-    val bgTint = if (seat.isTurn) GoldBright.copy(alpha = 0.16f) else Color(0x2A000000)
-
-    Surface(
-        color = bgTint,
-        shape = RoundedCornerShape(12.dp),
-        border = if (seat.isTurn) BorderStroke(1.2.dp, GoldBright.copy(alpha = 0.85f)) else null,
-        modifier = modifier
+    Column(
+        modifier = modifier,
+        horizontalAlignment = if (isLeft) Alignment.Start else Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 6.dp),
-            horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                SeatAvatarBadge(
-                    name = seat.name,
-                    accent = if (isAlly) EmeraldFelt else CrimsonSuit,
-                    isTurn = seat.isTurn,
-                    size = 18.dp
-                )
-                Text(
-                    text = buildString {
-                        append(seat.name.take(8))
-                        if (seat.isMano) append(" ·M")
-                    },
-                    fontSize = 10.sp,
-                    color = accent,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                repeat(seat.cardsRemaining.coerceIn(0, 3)) {
-                    CardBackView(width = backWidth)
-                }
-                if (seat.cardsRemaining == 0) {
-                    Text("0", fontSize = 9.sp, color = Color(0x99D6EDE3))
-                }
-            }
-            if (seat.playedCards.isEmpty()) {
-                Text(
-                    "—",
-                    fontSize = 11.sp,
-                    color = Color(0x88D6EDE3),
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-            } else {
-                // Up to 3 face-up cards fanned tightly when 3 are present so top-left ranks stay legible with zero clipping
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(
-                        if (seat.playedCards.size >= 3) (-10).dp else 3.dp
-                    )
-                ) {
-                    seat.playedCards.forEachIndexed { idx, card ->
-                        val won = idx in seat.wonTrickIndices
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            SpanishCardView(
-                                card = card,
-                                vira = vira,
-                                selected = won,
-                                width = cardWidth
-                            )
-                            Text(
-                                "${idx + 1}ª${if (won) "✓" else ""}",
-                                fontSize = 9.sp,
-                                color = if (won) GoldBright else Color(0xFFD6EDE3),
-                                fontWeight = if (won) FontWeight.Bold else FontWeight.Normal
-                            )
-                        }
+        SeatPillBadge(
+            seat = seat,
+            isAlly = isAlly,
+            maxNameChars = 9,
+            compact = true
+        )
+        if (seat.cardsRemaining > 0) {
+            FannedCardBacks(
+                count = seat.cardsRemaining,
+                cardWidth = backWidth,
+                fanDirection = if (isLeft) FanDirection.RIGHT else FanDirection.LEFT,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+        TossedPlayedCards(
+            cards = seat.playedCards,
+            vira = vira,
+            wonTrickIndices = seat.wonTrickIndices,
+            cardWidth = cardWidth,
+            seatSeed = if (isLeft) 3 else 1,
+            compact = true,
+            overlapTight = true,
+            emptyHint = ""
+        )
+    }
+}
+
+private enum class FanDirection { DOWN, LEFT, RIGHT }
+
+/**
+ * Cartas boca abajo superpuestas en abanico natural como en una mesa real.
+ */
+@Composable
+private fun FannedCardBacks(
+    count: Int,
+    cardWidth: Dp,
+    fanDirection: FanDirection,
+    modifier: Modifier = Modifier
+) {
+    val safeCount = count.coerceIn(0, 3)
+    if (safeCount == 0) return
+
+    val angles = when (safeCount) {
+        1 -> listOf(0f)
+        2 -> listOf(-11f, 11f)
+        else -> listOf(-18f, 0f, 18f)
+    }
+    val baseRot = when (fanDirection) {
+        FanDirection.DOWN -> 0f
+        FanDirection.RIGHT -> 82f
+        FanDirection.LEFT -> -82f
+    }
+    val xSpacing = cardWidth * 0.44f
+    val arcDrop = (cardWidth * 0.14f)
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .width(cardWidth + xSpacing * (safeCount - 1) + 12.dp)
+            .height(cardWidth * 1.62f + 4.dp)
+            .graphicsLayer { rotationZ = baseRot }
+    ) {
+        for (i in 0 until safeCount) {
+            val centered = i - (safeCount - 1) / 2f
+            val yOffset = if (safeCount == 3 && i == 1) (-arcDrop) else 0.dp
+            CardBackView(
+                width = cardWidth,
+                modifier = Modifier
+                    .offset(x = xSpacing * centered, y = yOffset)
+                    .graphicsLayer {
+                        rotationZ = angles[i]
+                        shadowElevation = 4f
                     }
+            )
+        }
+    }
+}
+
+/**
+ * Cartas boca arriba tiradas directamente sobre el paño con ligera rotación natural
+ * y borde dorado sutil para la baza ganada.
+ */
+@Composable
+private fun TossedPlayedCards(
+    cards: List<SpanishCard>,
+    vira: SpanishCard?,
+    wonTrickIndices: Set<Int>,
+    cardWidth: Dp,
+    seatSeed: Int,
+    compact: Boolean,
+    overlapTight: Boolean = false,
+    emptyHint: String = ""
+) {
+    if (cards.isEmpty()) {
+        if (emptyHint.isNotBlank()) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .height(cardWidth * 1.15f)
+                    .padding(horizontal = 8.dp)
+            ) {
+                Text(
+                    text = emptyHint,
+                    fontSize = 10.sp,
+                    color = Color(0x88D6EDE3),
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.height(if (compact) 30.dp else 44.dp))
+        }
+        return
+    }
+
+    val angleBank = when (seatSeed % 4) {
+        0 -> listOf(-7f, 4f, -3f)
+        1 -> listOf(8f, -5f, 4f)
+        2 -> listOf(6f, -6f, 2f)
+        else -> listOf(-8f, 6f, -2f)
+    }
+    val yJitter = listOf(1.dp, (-2).dp, 2.dp)
+    val spacing = when {
+        overlapTight && cards.size >= 3 -> (-13).dp
+        overlapTight && cards.size == 2 -> (-6).dp
+        compact -> 6.dp
+        else -> 10.dp
+    }
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(spacing),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(vertical = 2.dp)
+    ) {
+        cards.forEachIndexed { idx, card ->
+            val won = idx in wonTrickIndices
+            val rot = angleBank.getOrElse(idx) { 0f }
+            val dy = yJitter.getOrElse(idx) { 0.dp }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .offset(y = dy)
+                    .graphicsLayer { rotationZ = rot }
+            ) {
+                SpanishCardView(
+                    card = card,
+                    vira = vira,
+                    selected = won,
+                    width = cardWidth
+                )
+                Surface(
+                    color = if (won) GoldBright else Color(0x80031C13),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    Text(
+                        text = "${idx + 1}ª${if (won) "✓" else ""}",
+                        fontSize = if (overlapTight) 7.5.sp else 8.5.sp,
+                        lineHeight = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (won) EmeraldDeep else Color(0xFFE7F5EE),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
+                    )
                 }
             }
         }
     }
 }
 
+/**
+ * Centro auténtico de mesa: mazo de cartas apiladas con La Vira colocada
+ * boca arriba y de costado (90°) asomada debajo del mazo.
+ */
 @Composable
-private fun CenterTableMedallion(
+private fun DeckWithViraCenter(
     vira: SpanishCard?,
     myTeam: String,
     trickWinners: List<String>,
@@ -445,59 +603,25 @@ private fun CenterTableMedallion(
         Column(
             modifier = modifier,
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            if (vira != null) {
-                Box(contentAlignment = Alignment.Center) {
-                    // Subtle deck under La Vira like on a real table
-                    CardBackView(
-                        width = viraWidth * 0.9f,
-                        modifier = Modifier.padding(end = 10.dp, top = 6.dp)
-                    )
-                    SpanishCardView(
-                        card = vira,
-                        isVira = true,
-                        width = viraWidth
-                    )
-                }
-                Text("Vira", fontSize = 9.sp, color = GoldBright, fontWeight = FontWeight.Bold)
-            }
+            DeckAndViraStack(vira = vira, cardWidth = viraWidth)
             if (trickWinners.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    trickWinners.forEachIndexed { idx, w ->
-                        val bg = when (w) {
-                            myTeam -> GoldBright
-                            "P" -> Color(0x99FFFFFF)
-                            else -> Color(0xFFFFB4AB)
-                        }
-                        Surface(color = bg, shape = CircleShape) {
-                            Text(
-                                text = when (w) {
-                                    "P" -> "P"
-                                    myTeam -> "${idx + 1}"
-                                    else -> "R"
-                                },
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = EmeraldDeep,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
-                }
+                BazaDotsRow(trickWinners = trickWinners, myTeam = myTeam, compact = true)
             }
             if (statusText.isNotBlank()) {
                 Surface(
-                    color = Color(0x40000000),
-                    shape = RoundedCornerShape(6.dp)
+                    color = Color(0x70031C13),
+                    shape = RoundedCornerShape(999.dp)
                 ) {
                     Text(
-                        statusText,
-                        fontSize = 9.sp,
-                        color = Color.White,
-                        maxLines = 2,
+                        text = statusText,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFF3F9F5),
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -505,65 +629,33 @@ private fun CenterTableMedallion(
     } else {
         Row(
             modifier = modifier,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (vira != null) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(contentAlignment = Alignment.Center) {
-                        CardBackView(
-                            width = viraWidth * 0.9f,
-                            modifier = Modifier.padding(end = 10.dp, top = 5.dp)
-                        )
-                        SpanishCardView(
-                            card = vira,
-                            isVira = true,
-                            width = viraWidth
-                        )
-                    }
-                    Text("La Vira", fontSize = 10.sp, color = GoldBright, fontWeight = FontWeight.Bold)
-                }
-            }
+            DeckAndViraStack(vira = vira, cardWidth = viraWidth)
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalAlignment = Alignment.Start
             ) {
                 if (statusText.isNotBlank()) {
                     Surface(
-                        color = Color(0x30000000),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        color = Color(0x66031C13),
+                        shape = RoundedCornerShape(999.dp)
                     ) {
                         Text(
-                            statusText,
+                            text = statusText,
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFF5FAF7),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }
                 if (trickWinners.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        trickWinners.forEachIndexed { idx, w ->
-                            val lbl = when (w) {
-                                myTeam -> "B${idx + 1}: Tú"
-                                "P" -> "B${idx + 1}: Parda"
-                                else -> "B${idx + 1}: Rival"
-                            }
-                            Surface(
-                                color = if (w == myTeam) GoldBright.copy(alpha = 0.25f) else Color(0x33FFFFFF),
-                                shape = RoundedCornerShape(999.dp)
-                            ) {
-                                Text(
-                                    lbl,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (w == myTeam) GoldBright else Color.White,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
+                    BazaDotsRow(trickWinners = trickWinners, myTeam = myTeam, compact = false)
                 }
             }
         }
@@ -571,29 +663,283 @@ private fun CenterTableMedallion(
 }
 
 @Composable
-private fun SeatAvatarBadge(
-    name: String,
-    accent: Color,
-    isTurn: Boolean,
-    size: Dp = 20.dp
+private fun DeckAndViraStack(
+    vira: SpanishCard?,
+    cardWidth: Dp
 ) {
+    val cardHeight = cardWidth / 0.66f
+    // Sideways La Vira peeking out from underneath the stacked deck
     Box(
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.CenterStart,
         modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(accent)
+            .width(cardWidth + cardHeight * 0.62f)
+            .height(cardHeight + 6.dp)
+    ) {
+        if (vira != null) {
+            SpanishCardView(
+                card = vira,
+                isVira = true,
+                width = cardWidth,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .offset(x = (-cardWidth * 0.14f))
+                    .graphicsLayer { rotationZ = 90f }
+            )
+        }
+        // Stacked deck (3 cards deep for tactile thickness on the felt)
+        Box(modifier = Modifier.align(Alignment.CenterStart)) {
+            CardBackView(
+                width = cardWidth,
+                modifier = Modifier
+                    .offset(x = 3.dp, y = 3.dp)
+                    .graphicsLayer { rotationZ = -4f }
+            )
+            CardBackView(
+                width = cardWidth,
+                modifier = Modifier
+                    .offset(x = 1.5.dp, y = 1.5.dp)
+                    .graphicsLayer { rotationZ = -1.5f }
+            )
+            CardBackView(
+                width = cardWidth,
+                modifier = Modifier.graphicsLayer { rotationZ = 1f }
+            )
+        }
+    }
+}
+
+@Composable
+private fun BazaDotsRow(
+    trickWinners: List<String>,
+    myTeam: String,
+    compact: Boolean
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp)) {
+        trickWinners.forEachIndexed { idx, w ->
+            val bg = when (w) {
+                myTeam -> GoldBright
+                "P" -> Color(0xFFDDE7E1)
+                else -> RivalCoral
+            }
+            Surface(color = bg, shape = CircleShape) {
+                Text(
+                    text = if (compact) {
+                        when (w) {
+                            "P" -> "P"
+                            myTeam -> "${idx + 1}"
+                            else -> "R"
+                        }
+                    } else {
+                        when (w) {
+                            myTeam -> "B${idx + 1}: Tú"
+                            "P" -> "B${idx + 1}: Parda"
+                            else -> "B${idx + 1}: Rival"
+                        }
+                    },
+                    fontSize = if (compact) 8.sp else 9.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = EmeraldDeep,
+                    modifier = Modifier.padding(horizontal = if (compact) 4.dp else 7.dp, vertical = 1.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Etiqueta flotante mínima (sin cajas rectangulares alrededor de las cartas).
+ */
+@Composable
+private fun SeatPillBadge(
+    seat: TableSeatData,
+    isAlly: Boolean,
+    maxNameChars: Int,
+    compact: Boolean = false,
+    trailingLabel: String? = null
+) {
+    val ringColor = when {
+        seat.isTurn -> GoldBright
+        isAlly -> GoldBright.copy(alpha = 0.35f)
+        else -> RivalCoral.copy(alpha = 0.35f)
+    }
+    val pillBg = if (seat.isTurn) Color(0xCC063322) else Color(0x7A031B12)
+    val textColor = when {
+        seat.isTurn -> GoldBright
+        seat.isYou || isAlly -> Color(0xFFFFF3C4)
+        else -> RivalCoral
+    }
+    val displayName = seat.name.take(maxNameChars)
+
+    Surface(
+        color = pillBg,
+        shape = RoundedCornerShape(999.dp),
+        modifier = Modifier
+            .shadow(if (seat.isTurn) 6.dp else 1.dp, RoundedCornerShape(999.dp))
             .border(
-                width = if (isTurn) 1.5.dp else 0.8.dp,
-                color = if (isTurn) GoldBright else Color.White.copy(alpha = 0.7f),
-                shape = CircleShape
+                width = if (seat.isTurn) 1.4.dp else 0.7.dp,
+                color = ringColor,
+                shape = RoundedCornerShape(999.dp)
             )
     ) {
-        Text(
-            text = name.firstOrNull()?.uppercaseChar()?.toString() ?: "J",
-            fontSize = (size.value * 0.52f).sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = Color.White
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp),
+            modifier = Modifier.padding(
+                horizontal = if (compact) 5.dp else 7.dp,
+                vertical = if (compact) 2.dp else 3.dp
+            )
+        ) {
+            // Avatar dot
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(if (compact) 14.dp else 16.dp)
+                    .clip(CircleShape)
+                    .background(if (isAlly) EmeraldFelt else CrimsonSuit)
+                    .border(
+                        width = if (seat.isTurn) 1.2.dp else 0.6.dp,
+                        color = if (seat.isTurn) GoldBright else Color.White.copy(alpha = 0.7f),
+                        shape = CircleShape
+                    )
+            ) {
+                Text(
+                    text = seat.name.firstOrNull()?.uppercaseChar()?.toString() ?: "J",
+                    fontSize = if (compact) 8.sp else 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
+            }
+            Text(
+                text = displayName,
+                fontSize = if (compact) 9.5.sp else 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (seat.isMano) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(if (compact) 12.dp else 14.dp)
+                        .clip(CircleShape)
+                        .background(GoldBright)
+                ) {
+                    Text(
+                        text = "M",
+                        fontSize = if (compact) 7.sp else 8.sp,
+                        fontWeight = FontWeight.Black,
+                        color = EmeraldDeep
+                    )
+                }
+            } else if (!trailingLabel.isNullOrBlank()) {
+                Text(
+                    text = "· $trailingLabel",
+                    fontSize = 9.sp,
+                    color = Color(0xCCDFEFE6)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Piedras físicas (Malas y Buenas) colocadas sobre el paño cerca de los bordes.
+ * Muestra un grupo compacto de 12 piedritas brillantes (terracota en Malas, dorado en Buenas).
+ */
+@Composable
+private fun TableStonesCluster(
+    score: Int,
+    targetScore: Int,
+    isOurTeam: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val isTwentyFour = targetScore >= 24
+    val inBuenas = isTwentyFour && score >= 12
+    val phaseCount = when {
+        inBuenas -> (score - 12).coerceIn(0, 12)
+        isTwentyFour -> score.coerceIn(0, 12)
+        else -> score.coerceIn(0, targetScore.coerceAtLeast(1))
+    }
+    val totalSlots = if (isTwentyFour) 12 else targetScore.coerceIn(1, 12)
+    val litTop = if (inBuenas) StoneBuenaLit else StoneMalaLit
+    val litShade = if (inBuenas) StoneBuenaShade else StoneMalaShade
+    val tag = when {
+        inBuenas -> "B:$phaseCount"
+        isTwentyFour -> "M:$phaseCount"
+        else -> "$score"
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = modifier
+    ) {
+        if (!isOurTeam) {
+            Text(
+                text = tag,
+                fontSize = 7.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (inBuenas) GoldBright else Color(0xFFEBD7C2)
+            )
+        }
+        // Two rows of 6 glossy river stones drawn on Canvas
+        val cols = 6
+        val rows = if (totalSlots > 6) 2 else 1
+        Canvas(
+            modifier = Modifier
+                .width((cols * 6.4f).dp)
+                .height((rows * 6.4f).dp)
+        ) {
+            val cellW = size.width / cols
+            val cellH = size.height / rows
+            val rx = minOf(cellW, cellH) * 0.42f
+            val ry = minOf(cellW, cellH) * 0.34f
+            for (i in 0 until totalSlots) {
+                val r = i / cols
+                val c = i % cols
+                val cx = c * cellW + cellW / 2f
+                val cy = r * cellH + cellH / 2f
+                val lit = i < phaseCount
+                if (lit) {
+                    // Ground drop shadow on felt
+                    drawOval(
+                        color = Color(0x66000000),
+                        topLeft = Offset(cx - rx + 0.6f, cy - ry + 1.1f),
+                        size = Size(rx * 2f, ry * 2f)
+                    )
+                    // Glossy stone body
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFFFFF8DF), litTop, litShade),
+                            center = Offset(cx - rx * 0.3f, cy - ry * 0.35f),
+                            radius = rx * 1.5f
+                        ),
+                        topLeft = Offset(cx - rx, cy - ry),
+                        size = Size(rx * 2f, ry * 2f)
+                    )
+                } else {
+                    drawOval(
+                        color = StoneEmpty,
+                        topLeft = Offset(cx - rx * 0.78f, cy - ry * 0.78f),
+                        size = Size(rx * 1.56f, ry * 1.56f)
+                    )
+                    drawOval(
+                        color = Color(0x33D6EDE3),
+                        topLeft = Offset(cx - rx * 0.78f, cy - ry * 0.78f),
+                        size = Size(rx * 1.56f, ry * 1.56f),
+                        style = Stroke(width = 0.6.dp.toPx())
+                    )
+                }
+            }
+        }
+        if (isOurTeam) {
+            Text(
+                text = tag,
+                fontSize = 7.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (inBuenas) GoldBright else Color(0xFFEBD7C2)
+            )
+        }
     }
 }

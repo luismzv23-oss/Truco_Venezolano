@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -214,6 +215,23 @@ class TrucoViewModel(
             }
         }
         startNewBotMatch()
+        viewModelScope.launch {
+            val cfg = settingsStore.settingsFlow.first()
+            val cur = _botGame.value
+            val untouched = cur.handNumber == 1 &&
+                cur.scoreA == 0 &&
+                cur.scoreB == 0 &&
+                cur.playedBySeat.all { it.isEmpty() } &&
+                cur.pendingCall.isBlank() &&
+                !cur.handFinished
+            if (untouched && (cur.playerCount != cfg.defaultPlayerCount || cur.targetScore != cfg.defaultTargetScore || cur.withFlor != cfg.withFlor)) {
+                startNewBotMatch(
+                    playerCount = cfg.defaultPlayerCount,
+                    targetScore = cfg.defaultTargetScore,
+                    withFlor = cfg.withFlor
+                )
+            }
+        }
     }
 
     fun clearToast() {
@@ -229,14 +247,17 @@ class TrucoViewModel(
     fun setDefaultTargetScore(target: Int) = viewModelScope.launch {
         settingsStore.setDefaultTargetScore(target)
         _scoreboard.update { if (it.events.isEmpty()) it.copy(targetScore = target) else it }
+        _botGame.update { if (it.scoreA == 0 && it.scoreB == 0) it.copy(targetScore = target) else it }
     }
     fun setDefaultPlayerCount(count: Int) = viewModelScope.launch {
         settingsStore.setDefaultPlayerCount(count)
         _scoreboard.update { if (it.events.isEmpty()) it.copy(playerCount = count) else it }
+        setBotPlayerCount(count)
     }
     fun setWithFlor(enabled: Boolean) = viewModelScope.launch {
         settingsStore.setWithFlor(enabled)
         _scoreboard.update { it.copy(withFlor = enabled) }
+        _botGame.update { if (it.handNumber == 1 && !it.florDone && !it.envidoDone) it.copy(withFlor = enabled) else it }
     }
     fun setNotificationsEnabled(enabled: Boolean) = viewModelScope.launch {
         settingsStore.setNotificationsEnabled(enabled)
@@ -440,16 +461,19 @@ class TrucoViewModel(
         startNewBotMatch(target)
     }
 
-    fun startNewBotMatch(playerCount: Int = _botGame.value.playerCount) {
+    fun startNewBotMatch(
+        playerCount: Int = settings.value.defaultPlayerCount,
+        targetScore: Int = settings.value.defaultTargetScore,
+        withFlor: Boolean = settings.value.withFlor
+    ) {
         botLoopJob?.cancel()
         val count = if (playerCount == 4) 4 else 2
-        val cfg = settings.value
         val (hands, vira) = TrucoEngine.deal(count)
         val modeLabel = if (count == 4) "Parejas (2 vs 2)" else "Solo (1 vs 1)"
         _botGame.value = BotGameState(
             playerCount = count,
-            targetScore = cfg.defaultTargetScore,
-            withFlor = cfg.withFlor,
+            targetScore = targetScore,
+            withFlor = withFlor,
             scoreA = 0,
             scoreB = 0,
             handNumber = 1,
