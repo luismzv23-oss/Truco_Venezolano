@@ -320,3 +320,140 @@ test("Multiplayer room lobby, join, gameplay, hands, and chat", async () => {
     })
   );
 });
+
+test("Room turn timer, reveals, reactions, and private 2v2 team signals", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlie = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  const dave = testEnv.authenticatedContext("dave_000").firestore();
+  const ts = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    alice.collection("rooms").doc("room_4p").set(
+      validRoom(ALICE_UID, {
+        maxPlayers: 4,
+        playerUids: [ALICE_UID],
+        playerNames: ["Alice"],
+        playerTeams: ["A"],
+        pendingReturnTurnUid: "",
+        handFinished: false,
+        turnStartedAt: ts,
+        turnDurationSec: 30,
+        envidoReveals: [],
+        florReveals: [],
+        showdownSummary: "",
+        quickReactionUid: "",
+        quickReactionText: "",
+      })
+    )
+  );
+
+  await assertSucceeds(
+    bob.collection("rooms").doc("room_4p").update({
+      playerUids: [ALICE_UID, BOB_UID],
+      playerNames: ["Alice", "Bob"],
+      playerTeams: ["A", "B"],
+      status: "waiting",
+      lastEvent: "Bob entró (2/4)",
+      turnStartedAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    charlie.collection("rooms").doc("room_4p").update({
+      playerUids: [ALICE_UID, BOB_UID, CHARLIE_UID],
+      playerNames: ["Alice", "Bob", "Charlie"],
+      playerTeams: ["A", "B", "A"],
+      status: "waiting",
+      lastEvent: "Charlie entró (3/4)",
+      turnStartedAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    dave.collection("rooms").doc("room_4p").update({
+      playerUids: [ALICE_UID, BOB_UID, CHARLIE_UID, "dave_000"],
+      playerNames: ["Alice", "Bob", "Charlie", "Dave"],
+      playerTeams: ["A", "B", "A", "B"],
+      status: "playing",
+      lastEvent: "Dave entró (4/4)",
+      turnStartedAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Valid gameplay update with reveals, handFinished, return turn, and quick reaction
+  await assertSucceeds(
+    alice.collection("rooms").doc("room_4p").update({
+      pendingReturnTurnUid: BOB_UID,
+      handFinished: true,
+      turnStartedAt: ts,
+      turnDurationSec: 30,
+      envidoReveals: [`${ALICE_UID}:Alice:31`, `${BOB_UID}:Bob:27`],
+      showdownSummary: "Envido: Alice (31) venció a Bob (27)",
+      quickReactionUid: ALICE_UID,
+      quickReactionText: "¡Buena esa!",
+      quickReactionAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Alice sends private signal to Team A teammate Charlie ONLY
+  await assertSucceeds(
+    alice.collection("rooms").doc("room_4p").collection("signals").doc("sig1").set({
+      senderUid: ALICE_UID,
+      senderName: "Alice",
+      team: "A",
+      partnerUids: [ALICE_UID, CHARLIE_UID],
+      signalCode: "perico",
+      signalTitle: "Perico",
+      gesture: "Levantar ambas cejas",
+      createdAt: ts,
+    })
+  );
+
+  // Teammate Charlie can read the signal
+  await assertSucceeds(
+    charlie.collection("rooms").doc("room_4p").collection("signals").doc("sig1").get()
+  );
+  await assertSucceeds(
+    charlie.collection("rooms").doc("room_4p").collection("signals")
+      .where("partnerUids", "array-contains", CHARLIE_UID).get()
+  );
+
+  // Rival Bob CANNOT read Alice/Charlie's signal directly or via query
+  await assertFails(
+    bob.collection("rooms").doc("room_4p").collection("signals").doc("sig1").get()
+  );
+  await assertFails(
+    bob.collection("rooms").doc("room_4p").collection("signals")
+      .where("partnerUids", "array-contains", ALICE_UID).get()
+  );
+  const bobSnap = await assertSucceeds(
+    bob.collection("rooms").doc("room_4p").collection("signals")
+      .where("partnerUids", "array-contains", BOB_UID).get()
+  );
+  if (!bobSnap.empty) {
+    throw new Error("Expected zero Team A signals visible to rival Bob");
+  }
+
+  // Signal cannot be edited or spoofed as another sender
+  await assertFails(
+    charlie.collection("rooms").doc("room_4p").collection("signals").doc("sig1").update({
+      signalTitle: "Fake",
+    })
+  );
+  await assertFails(
+    bob.collection("rooms").doc("room_4p").collection("signals").doc("sig2").set({
+      senderUid: ALICE_UID,
+      senderName: "Alice",
+      team: "A",
+      partnerUids: [ALICE_UID, CHARLIE_UID],
+      signalCode: "perico",
+      signalTitle: "Perico",
+      gesture: "Spoof",
+      createdAt: ts,
+    })
+  );
+});
+

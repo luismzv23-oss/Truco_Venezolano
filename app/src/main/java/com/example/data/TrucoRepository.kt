@@ -370,6 +370,23 @@ class TrucoRepository(
         )
     }
 
+    fun observeTeamSignals(roomId: String, userId: String): Flow<List<TeamSignal>> = flow {
+        val path = "rooms/$roomId/signals"
+        emitAll(
+            db.collection("rooms").document(roomId).collection("signals")
+                .whereArrayContains("partnerUids", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(TeamSignal::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                }
+                .catch { error ->
+                    logStreamError(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
     suspend fun createRoom(
         maxPlayers: Int,
         targetScore: Int,
@@ -401,6 +418,10 @@ class TrucoRepository(
                 "trickNumber" to 1L,
                 "manoIndex" to 0L,
                 "turnUid" to uid,
+                "pendingReturnTurnUid" to "",
+                "handFinished" to false,
+                "turnStartedAt" to FieldValue.serverTimestamp(),
+                "turnDurationSec" to 30L,
                 "viraCode" to "",
                 "tableCards" to emptyList<String>(),
                 "trickWinners" to emptyList<String>(),
@@ -409,11 +430,16 @@ class TrucoRepository(
                 "envidoState" to "",
                 "envidoStake" to 0L,
                 "envidoCallerTeam" to "",
+                "envidoReveals" to emptyList<String>(),
                 "florState" to "",
                 "florCallerTeam" to "",
+                "florReveals" to emptyList<String>(),
+                "showdownSummary" to "",
                 "pendingCall" to "",
                 "pendingFromTeam" to "",
                 "pendingFromUid" to "",
+                "quickReactionUid" to "",
+                "quickReactionText" to "",
                 "lastEvent" to "$userName creó la mesa $code",
                 "winnerTeam" to "",
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -448,6 +474,7 @@ class TrucoRepository(
                 "playerNames" to newNames,
                 "playerTeams" to newTeams,
                 "status" to if (isFull) "playing" else "waiting",
+                "turnStartedAt" to FieldValue.serverTimestamp(),
                 "lastEvent" to "$userName entró a la mesa (${newUids.size}/${room.maxPlayers})",
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -465,12 +492,14 @@ class TrucoRepository(
     suspend fun dealNewOnlineHand(room: MultiplayerRoom): Result<Unit> {
         val path = "rooms/${room.id}"
         return try {
-            val uid = requireUserId()
-            if (room.playerUids.size < 2) {
-                return Result.failure(IllegalStateException("Se necesitan al menos 2 jugadores para repartir."))
+            requireUserId()
+            if (room.playerUids.size < room.maxPlayers.toInt()) {
+                return Result.failure(
+                    IllegalStateException("Esperando a los ${room.maxPlayers} jugadores reales (${room.playerUids.size}/${room.maxPlayers}).")
+                )
             }
             val nextHandNumber = room.handNumber + 1L
-            val nextManoIdx = ((room.handNumber).toInt()) % room.playerUids.size
+            val nextManoIdx = (room.handNumber.toInt()) % room.playerUids.size
             val (hands, vira) = TrucoEngine.deal(room.playerUids.size)
             val turnUid = room.playerUids[nextManoIdx]
 
@@ -498,6 +527,10 @@ class TrucoRepository(
                     "trickNumber" to 1L,
                     "manoIndex" to nextManoIdx.toLong(),
                     "turnUid" to turnUid,
+                    "pendingReturnTurnUid" to "",
+                    "handFinished" to false,
+                    "turnStartedAt" to FieldValue.serverTimestamp(),
+                    "turnDurationSec" to 30L,
                     "viraCode" to vira.code,
                     "tableCards" to emptyList<String>(),
                     "trickWinners" to emptyList<String>(),
@@ -506,12 +539,15 @@ class TrucoRepository(
                     "envidoState" to "",
                     "envidoStake" to 0L,
                     "envidoCallerTeam" to "",
+                    "envidoReveals" to emptyList<String>(),
                     "florState" to "",
                     "florCallerTeam" to "",
+                    "florReveals" to emptyList<String>(),
+                    "showdownSummary" to "",
                     "pendingCall" to "",
                     "pendingFromTeam" to "",
                     "pendingFromUid" to "",
-                    "lastEvent" to "Mano #$nextHandNumber repartida. Vira: ${vira.displayName}",
+                    "lastEvent" to "Mano #$nextHandNumber · Vira: ${vira.displayName}",
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
@@ -539,100 +575,16 @@ class TrucoRepository(
         val path = "rooms/${room.id}"
         return try {
             val uid = requireUserId()
+            if (room.handFinished) {
+                return Result.failure(IllegalStateException("La mano terminó. Reparte la siguiente."))
+            }
             if (room.turnUid != uid) {
                 return Result.failure(IllegalStateException("Aún no es tu turno."))
             }
             if (room.pendingCall.isNotBlank()) {
                 return Result.failure(IllegalStateException("Primero responde el canto pendiente."))
             }
-            val vira = com.example.domain.SpanishCard.fromCode(room.viraCode)
-                ?: return Result.failure(IllegalStateException("La mano aún no tiene Vira."))
-            val cardObj = com.example.domain.SpanishCard.fromCode(cardCode)
-                ?: return Result.failure(IllegalStateException("Carta inválida."))
-
-            val remainingCards = myHand.cards.toMutableList().apply { remove(cardCode) }
-            val newTableCards = (room.tableCards + "$uid:$cardCode").take(12)
-            val myIdx = room.playerUids.indexOf(uid).coerceAtLeast(0)
-            val myName = room.playerNames.getOrElse(myIdx) { "Jugador" }
-            val teamMap = room.playerUids.indices.associate { idx ->
-                room.playerUids[idx] to room.playerTeams.getOrElse(idx) { "A" }
-            }
-
-            val batch = db.batch()
-            batch.update(
-                db.collection("rooms").document(room.id).collection("hands").document(uid),
-                mapOf(
-                    "cards" to remainingCards,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-
-            var nextTrick = room.trickNumber.toInt()
-            val nextTable = newTableCards
-            val nextWinners = room.trickWinners.toMutableList()
-            var nextTurnUid = room.playerUids[(myIdx + 1) % room.playerUids.size]
-            var nextScoreA = room.scoreA.toInt()
-            var nextScoreB = room.scoreB.toInt()
-            var nextStatus = room.status
-            var nextWinnerTeam = room.winnerTeam
-            var eventText = "$myName jugó ${cardObj.displayName}"
-
-            val trickStartIdx = (room.trickNumber.toInt() - 1).coerceAtLeast(0) * room.playerUids.size
-            val currentTrickCards = newTableCards.drop(trickStartIdx)
-
-            if (currentTrickCards.size >= room.playerUids.size) {
-                val parsed = currentTrickCards.mapNotNull { entry ->
-                    val parts = entry.split(":")
-                    if (parts.size == 2) {
-                        val c = com.example.domain.SpanishCard.fromCode(parts[1])
-                        if (c != null) parts[0] to c else null
-                    } else null
-                }
-                val trickWinner = TrucoEngine.resolveTrickWinner(parsed, teamMap, vira)
-                nextWinners.add(trickWinner)
-                val manoTeam = room.playerTeams.getOrElse(room.manoIndex.toInt()) { "A" }
-                val handWinner = TrucoEngine.resolveHandWinner(nextWinners, manoTeam)
-
-                if (handWinner != null) {
-                    val stake = TrucoEngine.trucoPoints(room.trucoLevel.toInt(), room.targetScore.toInt())
-                    if (handWinner == "A") nextScoreA += stake else nextScoreB += stake
-                    val labelTeam = if (handWinner == "A") "Equipo A" else "Equipo B"
-                    eventText = "$myName cerró la mano. ¡+$stake piedras para $labelTeam!"
-                    if (nextScoreA >= room.targetScore.toInt() || nextScoreB >= room.targetScore.toInt()) {
-                        nextStatus = "finished"
-                        nextWinnerTeam = if (nextScoreA >= room.targetScore.toInt()) "A" else "B"
-                        eventText = "¡Partida terminada! Ganó ${if (nextWinnerTeam == "A") "Equipo A" else "Equipo B"}"
-                    } else {
-                        nextTurnUid = room.hostUid
-                    }
-                } else {
-                    nextTrick = (nextTrick + 1).coerceAtMost(3)
-                    val winnerEntry = parsed.maxByOrNull { TrucoEngine.trucoPower(it.second, vira) }?.first
-                    nextTurnUid = if (trickWinner == "P" || winnerEntry == null) {
-                        room.playerUids[room.manoIndex.toInt() % room.playerUids.size]
-                    } else winnerEntry
-                    val wText = if (trickWinner == "P") "Baza parda (empate)" else "Baza para Equipo $trickWinner"
-                    eventText = "$myName jugó ${cardObj.displayName}. $wText."
-                }
-            }
-
-            batch.update(
-                db.collection("rooms").document(room.id),
-                mapOf(
-                    "tableCards" to nextTable,
-                    "trickWinners" to nextWinners,
-                    "trickNumber" to nextTrick.toLong(),
-                    "turnUid" to nextTurnUid,
-                    "scoreA" to nextScoreA.toLong(),
-                    "scoreB" to nextScoreB.toLong(),
-                    "status" to nextStatus,
-                    "winnerTeam" to nextWinnerTeam,
-                    "lastEvent" to eventText.take(180),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
-            Result.success(Unit)
+            executeCardPlay(room = room, actorUid = uid, actorCards = myHand.cards, cardCode = cardCode, isTimeout = false)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -641,10 +593,159 @@ class TrucoRepository(
         }
     }
 
+    suspend fun playCardForTimeout(room: MultiplayerRoom, targetUid: String): Result<Unit> {
+        val path = "rooms/${room.id}"
+        return try {
+            val myUid = requireUserId()
+            if (room.status != "playing" || room.handFinished || room.pendingCall.isNotBlank()) {
+                return Result.success(Unit)
+            }
+            if (room.turnUid != targetUid) return Result.success(Unit)
+            if (myUid != targetUid && myUid != room.hostUid) return Result.success(Unit)
+
+            val vira = com.example.domain.SpanishCard.fromCode(room.viraCode) ?: return Result.success(Unit)
+            val handSnap = db.collection("rooms").document(room.id).collection("hands").document(targetUid).get().await()
+            val hand = handSnap.toObject(PlayerHand::class.java) ?: return Result.success(Unit)
+            if (hand.cards.isEmpty()) return Result.success(Unit)
+
+            val lowestCard = hand.cards
+                .mapNotNull { code -> com.example.domain.SpanishCard.fromCode(code)?.let { code to it } }
+                .minByOrNull { TrucoEngine.trucoPower(it.second, vira) }
+                ?.first ?: hand.cards.first()
+
+            executeCardPlay(room = room, actorUid = targetUid, actorCards = hand.cards, cardCode = lowestCard, isTimeout = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun executeCardPlay(
+        room: MultiplayerRoom,
+        actorUid: String,
+        actorCards: List<String>,
+        cardCode: String,
+        isTimeout: Boolean
+    ): Result<Unit> {
+        val vira = com.example.domain.SpanishCard.fromCode(room.viraCode)
+            ?: return Result.failure(IllegalStateException("La mano aún no tiene Vira."))
+        val cardObj = com.example.domain.SpanishCard.fromCode(cardCode)
+            ?: return Result.failure(IllegalStateException("Carta inválida."))
+
+        val remainingCards = actorCards.toMutableList().apply { remove(cardCode) }
+        val newTableCards = (room.tableCards + "$actorUid:$cardCode").take(12)
+        val actorIdx = room.playerUids.indexOf(actorUid).coerceAtLeast(0)
+        val actorName = room.playerNames.getOrElse(actorIdx) { "Jugador" }
+        val teamMap = room.playerUids.indices.associate { idx ->
+            room.playerUids[idx] to room.playerTeams.getOrElse(idx) { "A" }
+        }
+
+        val batch = db.batch()
+        batch.update(
+            db.collection("rooms").document(room.id).collection("hands").document(actorUid),
+            mapOf(
+                "cards" to remainingCards,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+
+        var nextTrick = room.trickNumber.toInt()
+        val nextWinners = room.trickWinners.toMutableList()
+        var nextTurnUid = room.playerUids[(actorIdx + 1) % room.playerUids.size]
+        var nextScoreA = room.scoreA.toInt()
+        var nextScoreB = room.scoreB.toInt()
+        var nextStatus = room.status
+        var nextWinnerTeam = room.winnerTeam
+        var nextHandFinished = false
+        var summaryText = room.showdownSummary
+        val timeoutTag = if (isTimeout) " (auto 30s)" else ""
+        var eventText = "$actorName jugó ${cardObj.displayName}$timeoutTag"
+
+        val trickStartIdx = (room.trickNumber.toInt() - 1).coerceAtLeast(0) * room.playerUids.size
+        val currentTrickCards = newTableCards.drop(trickStartIdx)
+
+        if (currentTrickCards.size >= room.playerUids.size) {
+            val parsed = currentTrickCards.mapNotNull { entry ->
+                val parts = entry.split(":")
+                if (parts.size == 2) {
+                    val c = com.example.domain.SpanishCard.fromCode(parts[1])
+                    if (c != null) parts[0] to c else null
+                } else null
+            }
+            val trickWinner = TrucoEngine.resolveTrickWinner(parsed, teamMap, vira)
+            nextWinners.add(trickWinner)
+            val manoTeam = room.playerTeams.getOrElse(room.manoIndex.toInt()) { "A" }
+            val handWinner = TrucoEngine.resolveHandWinner(nextWinners, manoTeam)
+
+            if (handWinner != null) {
+                val stake = TrucoEngine.trucoPoints(room.trucoLevel.toInt(), room.targetScore.toInt())
+                if (handWinner == "A") nextScoreA += stake else nextScoreB += stake
+                val labelTeam = if (handWinner == "A") "Eq. A" else "Eq. B"
+                nextHandFinished = true
+                summaryText = "Mano para $labelTeam (+$stake piedra${if (stake > 1) "s" else ""})"
+                eventText = "$actorName cerró la mano$timeoutTag · +$stake para $labelTeam"
+                if (nextScoreA >= room.targetScore.toInt() || nextScoreB >= room.targetScore.toInt()) {
+                    nextStatus = "finished"
+                    nextWinnerTeam = if (nextScoreA >= room.targetScore.toInt()) "A" else "B"
+                    eventText = "¡Partida terminada! Ganó ${if (nextWinnerTeam == "A") "Equipo A" else "Equipo B"}"
+                } else {
+                    nextTurnUid = room.hostUid
+                }
+            } else {
+                nextTrick = (nextTrick + 1).coerceAtMost(3)
+                val winnerEntry = parsed.maxByOrNull { TrucoEngine.trucoPower(it.second, vira) }?.first
+                nextTurnUid = if (trickWinner == "P" || winnerEntry == null) {
+                    room.playerUids[room.manoIndex.toInt() % room.playerUids.size]
+                } else winnerEntry
+                val wText = if (trickWinner == "P") "Baza parda" else "Baza para Eq. $trickWinner"
+                eventText = "$actorName jugó ${cardObj.displayName}$timeoutTag · $wText"
+            }
+        }
+
+        batch.update(
+            db.collection("rooms").document(room.id),
+            mapOf(
+                "tableCards" to newTableCards,
+                "trickWinners" to nextWinners,
+                "trickNumber" to nextTrick.toLong(),
+                "turnUid" to nextTurnUid,
+                "pendingReturnTurnUid" to "",
+                "handFinished" to nextHandFinished,
+                "turnStartedAt" to FieldValue.serverTimestamp(),
+                "turnDurationSec" to 30L,
+                "scoreA" to nextScoreA.toLong(),
+                "scoreB" to nextScoreB.toLong(),
+                "status" to nextStatus,
+                "winnerTeam" to nextWinnerTeam,
+                "showdownSummary" to summaryText.take(200),
+                "lastEvent" to eventText.take(180),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.commit().await()
+        return Result.success(Unit)
+    }
+
     suspend fun sendRoomChant(room: MultiplayerRoom, callKey: String, displayLabel: String): Result<Unit> {
         val path = "rooms/${room.id}"
         return try {
             val uid = requireUserId()
+            if (room.handFinished) {
+                return Result.failure(IllegalStateException("La mano ya terminó."))
+            }
+            if (room.pendingCall.isNotBlank()) {
+                return Result.failure(IllegalStateException("Hay un canto pendiente por responder."))
+            }
+            if (callKey in listOf("envido", "envido_doble", "falta_envido")) {
+                if (room.trickWinners.isNotEmpty()) {
+                    return Result.failure(IllegalStateException("El Envido solo se canta en la primera baza."))
+                }
+                if (room.florState.isNotBlank()) {
+                    return Result.failure(IllegalStateException("Ya se cantó Flor en esta mano."))
+                }
+            }
             val myIdx = room.playerUids.indexOf(uid).coerceAtLeast(0)
             val myTeam = room.playerTeams.getOrElse(myIdx) { "A" }
             val myName = room.playerNames.getOrElse(myIdx) { "Jugador" }
@@ -652,13 +753,17 @@ class TrucoRepository(
                 val idx = room.playerUids.indexOf(id)
                 room.playerTeams.getOrElse(idx) { "A" } != myTeam
             } ?: room.turnUid
+            val returnTurn = room.pendingReturnTurnUid.ifBlank { room.turnUid }
 
             db.collection("rooms").document(room.id).update(
                 mapOf(
                     "pendingCall" to callKey,
                     "pendingFromTeam" to myTeam,
                     "pendingFromUid" to uid,
+                    "pendingReturnTurnUid" to returnTurn,
                     "turnUid" to rivalUid,
+                    "turnStartedAt" to FieldValue.serverTimestamp(),
+                    "turnDurationSec" to 30L,
                     "lastEvent" to "$myName cantó $displayLabel",
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -673,23 +778,33 @@ class TrucoRepository(
         }
     }
 
-    suspend fun respondRoomChant(room: MultiplayerRoom, accepted: Boolean): Result<Unit> {
+    suspend fun respondRoomChant(room: MultiplayerRoom, accepted: Boolean, isTimeout: Boolean = false): Result<Unit> {
         val path = "rooms/${room.id}"
         return try {
             val uid = requireUserId()
             val myIdx = room.playerUids.indexOf(uid).coerceAtLeast(0)
-            val myName = room.playerNames.getOrElse(myIdx) { "Jugador" }
+            val myName = if (isTimeout) "Tiempo agotado" else room.playerNames.getOrElse(myIdx) { "Jugador" }
             val call = room.pendingCall
+            if (call.isBlank() || call.startsWith("resolve_")) return Result.success(Unit)
+
             val callerTeam = room.pendingFromTeam.ifBlank { "A" }
+            val restoreTurn = room.pendingReturnTurnUid.ifBlank { room.pendingFromUid.ifBlank { uid } }
             var scoreA = room.scoreA.toInt()
             var scoreB = room.scoreB.toInt()
             var trucoLevel = room.trucoLevel.toInt()
             var trucoCallerTeam = room.trucoCallerTeam
             var envidoState = room.envidoState
             var envidoStake = room.envidoStake.toInt()
+            var envidoCallerTeam = room.envidoCallerTeam
             var florState = room.florState
+            var florCallerTeam = room.florCallerTeam
             var status = room.status
             var winnerTeam = room.winnerTeam
+            var handFinished = false
+            var nextTurnUid = restoreTurn
+            var nextPendingCall = ""
+            var nextPendingReturn = ""
+            var summary = room.showdownSummary
             val target = room.targetScore.toInt()
 
             val msg: String
@@ -705,24 +820,45 @@ class TrucoRepository(
                         trucoLevel = newLvl
                         trucoCallerTeam = callerTeam
                         msg = "$myName dijo: ¡Quiero! (${TrucoEngine.trucoCallLabel(newLvl)})"
+                        summary = "En juego: ${TrucoEngine.trucoCallLabel(newLvl)}"
                     } else {
                         val pts = TrucoEngine.trucoDeclinePoints(newLvl)
                         if (callerTeam == "A") scoreA += pts else scoreB += pts
-                        msg = "$myName no quiso. +$pts piedras para Equipo $callerTeam"
+                        handFinished = true
+                        nextTurnUid = room.hostUid
+                        msg = "$myName no quiso. +$pts piedra${if (pts > 1) "s" else ""} para Eq. $callerTeam"
+                        summary = "No quiero · +$pts piedra${if (pts > 1) "s" else ""} para Eq. $callerTeam"
                     }
                 }
                 "envido", "envido_doble", "falta_envido" -> {
                     val pts = TrucoEngine.envidoAcceptPoints(call, scoreA, scoreB, target)
                     val declinePts = TrucoEngine.envidoDeclinePoints(call)
                     if (accepted) {
-                        if (callerTeam == "A") scoreA += pts else scoreB += pts
-                        envidoState = "resuelto"
-                        envidoStake = pts
-                        msg = "$myName quiso el envido. +$pts piedras asignadas a Equipo $callerTeam."
+                        if (uid == room.hostUid) {
+                            return resolveShowdownInternal(
+                                room = room,
+                                kind = "envido",
+                                callKey = call,
+                                stake = pts,
+                                callerTeam = callerTeam,
+                                restoreTurnUid = restoreTurn
+                            )
+                        } else {
+                            envidoState = "comparando"
+                            envidoStake = pts
+                            envidoCallerTeam = callerTeam
+                            nextPendingCall = "resolve_envido"
+                            nextPendingReturn = restoreTurn
+                            nextTurnUid = room.hostUid
+                            msg = "$myName quiso el Envido · Comparando cartas reales..."
+                            summary = "Comparando puntos de Envido..."
+                        }
                     } else {
                         if (callerTeam == "A") scoreA += declinePts else scoreB += declinePts
                         envidoState = "resuelto"
-                        msg = "$myName no quiso el envido. +$declinePts piedra${if (declinePts > 1) "s" else ""} para Equipo $callerTeam."
+                        envidoCallerTeam = callerTeam
+                        msg = "$myName no quiso el Envido. +$declinePts piedra${if (declinePts > 1) "s" else ""} para Eq. $callerTeam"
+                        summary = "Envido no querido · +$declinePts para Eq. $callerTeam"
                     }
                 }
                 "flor", "flor_reservada", "contraflor", "contraflor_resto" -> {
@@ -732,9 +868,35 @@ class TrucoRepository(
                         "contraflor_resto" -> TrucoEngine.faltaEnvidoPoints(scoreA, scoreB, target)
                         else -> 3
                     }
-                    if (callerTeam == "A") scoreA += pts else scoreB += pts
-                    florState = "resuelta"
-                    msg = if (accepted) "$myName aceptó la Flor (+$pts piedras)." else "$myName se achicó (+3 piedras)."
+                    if (accepted) {
+                        if (uid == room.hostUid) {
+                            return resolveShowdownInternal(
+                                room = room,
+                                kind = "flor",
+                                callKey = call,
+                                stake = pts,
+                                callerTeam = callerTeam,
+                                restoreTurnUid = restoreTurn
+                            )
+                        } else {
+                            florState = "comparando"
+                            florCallerTeam = callerTeam
+                            envidoStake = pts
+                            nextPendingCall = "resolve_flor"
+                            nextPendingReturn = restoreTurn
+                            nextTurnUid = room.hostUid
+                            msg = "$myName respondió a la Flor · Comparando manos..."
+                            summary = "Comparando Flor..."
+                        }
+                    } else {
+                        val declinePts = if (call == "flor_reservada") 5 else 3
+                        if (callerTeam == "A") scoreA += declinePts else scoreB += declinePts
+                        florState = "resuelta"
+                        florCallerTeam = callerTeam
+                        envidoState = "resuelto"
+                        msg = "$myName reconoció la Flor · +$declinePts para Eq. $callerTeam"
+                        summary = "Flor · +$declinePts piedras para Eq. $callerTeam"
+                    }
                 }
                 else -> msg = "$myName respondió."
             }
@@ -742,6 +904,7 @@ class TrucoRepository(
             if (scoreA >= target || scoreB >= target) {
                 status = "finished"
                 winnerTeam = if (scoreA >= target) "A" else "B"
+                handFinished = true
             }
 
             db.collection("rooms").document(room.id).update(
@@ -752,13 +915,20 @@ class TrucoRepository(
                     "trucoCallerTeam" to trucoCallerTeam,
                     "envidoState" to envidoState,
                     "envidoStake" to envidoStake.toLong(),
+                    "envidoCallerTeam" to envidoCallerTeam,
                     "florState" to florState,
-                    "pendingCall" to "",
-                    "pendingFromTeam" to "",
-                    "pendingFromUid" to "",
-                    "turnUid" to room.pendingFromUid.ifBlank { uid },
+                    "florCallerTeam" to florCallerTeam,
+                    "pendingCall" to nextPendingCall,
+                    "pendingFromTeam" to if (nextPendingCall.isNotBlank()) callerTeam else "",
+                    "pendingFromUid" to if (nextPendingCall.isNotBlank()) room.pendingFromUid else "",
+                    "pendingReturnTurnUid" to nextPendingReturn,
+                    "handFinished" to handFinished,
+                    "turnUid" to nextTurnUid,
+                    "turnStartedAt" to FieldValue.serverTimestamp(),
+                    "turnDurationSec" to 30L,
                     "status" to status,
                     "winnerTeam" to winnerTeam,
+                    "showdownSummary" to summary.take(200),
                     "lastEvent" to msg.take(180),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -771,6 +941,144 @@ class TrucoRepository(
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
+    }
+
+    suspend fun resolvePendingShowdown(room: MultiplayerRoom): Result<Unit> {
+        val path = "rooms/${room.id}"
+        return try {
+            val uid = requireUserId()
+            if (uid != room.hostUid) return Result.success(Unit)
+            val pending = room.pendingCall
+            if (pending != "resolve_envido" && pending != "resolve_flor") return Result.success(Unit)
+            val kind = if (pending == "resolve_envido") "envido" else "flor"
+            val restoreTurn = room.pendingReturnTurnUid.ifBlank { room.pendingFromUid.ifBlank { uid } }
+            val stake = room.envidoStake.toInt().coerceAtLeast(if (kind == "flor") 3 else 2)
+            resolveShowdownInternal(
+                room = room,
+                kind = kind,
+                callKey = kind,
+                stake = stake,
+                callerTeam = room.pendingFromTeam.ifBlank { "A" },
+                restoreTurnUid = restoreTurn
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun resolveShowdownInternal(
+        room: MultiplayerRoom,
+        kind: String,
+        callKey: String,
+        stake: Int,
+        callerTeam: String,
+        restoreTurnUid: String
+    ): Result<Unit> {
+        val vira = com.example.domain.SpanishCard.fromCode(room.viraCode)
+            ?: return Result.failure(IllegalStateException("Falta La Vira para comparar puntos."))
+        val handsSnap = db.collection("rooms").document(room.id).collection("hands").get().await()
+        val handsMap = handsSnap.toObjects(PlayerHand::class.java).associateBy { it.ownerUid }
+
+        val n = room.playerUids.size.coerceAtLeast(1)
+        val manoIdx = room.manoIndex.toInt().coerceIn(0, n - 1)
+        var scoreA = room.scoreA.toInt()
+        var scoreB = room.scoreB.toInt()
+        val target = room.targetScore.toInt()
+
+        val reveals = mutableListOf<String>()
+        var bestPts = -1
+        var bestManoOrder = Int.MAX_VALUE
+        var winnerTeam = callerTeam
+        var winnerName = "Eq. $callerTeam"
+        var hasAnyFlor = false
+
+        room.playerUids.forEachIndexed { idx, pUid ->
+            val pName = room.playerNames.getOrElse(idx) { "Jug." }.replace(":", "")
+            val pTeam = room.playerTeams.getOrElse(idx) { "A" }
+            val cards = handsMap[pUid]?.cards?.mapNotNull { com.example.domain.SpanishCard.fromCode(it) }.orEmpty()
+            val manoOrder = (idx - manoIdx + n) % n
+
+            if (kind == "envido") {
+                val res = TrucoEngine.evaluateEnvido(cards, vira)
+                reveals.add("$pUid:$pName:${res.points}:$pTeam")
+                if (res.points > bestPts || (res.points == bestPts && manoOrder < bestManoOrder)) {
+                    bestPts = res.points
+                    bestManoOrder = manoOrder
+                    winnerTeam = pTeam
+                    winnerName = pName
+                }
+            } else {
+                val fl = TrucoEngine.evaluateFlor(cards, vira)
+                if (fl.hasFlor) {
+                    hasAnyFlor = true
+                    val typeTag = if (fl.isReservada) "Flor Reservada" else "Flor"
+                    reveals.add("$pUid:$pName:${fl.points}:$typeTag")
+                    val effective = fl.points + if (fl.isReservada) 100 else 0
+                    if (effective > bestPts || (effective == bestPts && manoOrder < bestManoOrder)) {
+                        bestPts = effective
+                        bestManoOrder = manoOrder
+                        winnerTeam = pTeam
+                        winnerName = pName
+                    }
+                }
+            }
+        }
+
+        val awardedPts = when {
+            kind == "flor" && callKey == "flor_reservada" -> 5
+            kind == "flor" && hasAnyFlor -> stake.coerceAtLeast(3)
+            kind == "envido" -> stake
+            else -> 3
+        }
+        if (winnerTeam == "A") scoreA += awardedPts else scoreB += awardedPts
+
+        val displayPts = if (kind == "flor" && bestPts >= 100) bestPts - 100 else bestPts.coerceAtLeast(0)
+        val summary = if (kind == "envido") {
+            "Envido: $winnerName ($displayPts) gana · +$awardedPts para Eq. $winnerTeam"
+        } else {
+            "Flor: $winnerName ($displayPts) gana · +$awardedPts para Eq. $winnerTeam"
+        }
+        var status = room.status
+        var winnerGame = room.winnerTeam
+        var handFinished = false
+        if (scoreA >= target || scoreB >= target) {
+            status = "finished"
+            winnerGame = if (scoreA >= target) "A" else "B"
+            handFinished = true
+        }
+
+        val updates = mutableMapOf<String, Any>(
+            "scoreA" to scoreA.toLong(),
+            "scoreB" to scoreB.toLong(),
+            "pendingCall" to "",
+            "pendingFromTeam" to "",
+            "pendingFromUid" to "",
+            "pendingReturnTurnUid" to "",
+            "handFinished" to handFinished,
+            "turnUid" to if (handFinished) room.hostUid else restoreTurnUid,
+            "turnStartedAt" to FieldValue.serverTimestamp(),
+            "turnDurationSec" to 30L,
+            "status" to status,
+            "winnerTeam" to winnerGame,
+            "showdownSummary" to summary.take(200),
+            "lastEvent" to summary.take(180),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        if (kind == "envido") {
+            updates["envidoState"] = "resuelto"
+            updates["envidoStake"] = awardedPts.toLong()
+            updates["envidoReveals"] = reveals.take(4)
+        } else {
+            updates["florState"] = "resuelta"
+            updates["envidoState"] = "resuelto"
+            updates["florReveals"] = reveals.take(4)
+        }
+        db.collection("rooms").document(room.id).update(updates).await()
+        sendRoomMessageInternal(room.id, room.playerUids, summary, "chant")
+        return Result.success(Unit)
     }
 
     suspend fun foldHand(room: MultiplayerRoom): Result<Unit> {
@@ -794,19 +1102,84 @@ class TrucoRepository(
                     "pendingCall" to "",
                     "pendingFromTeam" to "",
                     "pendingFromUid" to "",
+                    "pendingReturnTurnUid" to "",
+                    "handFinished" to true,
                     "status" to if (finished) "finished" else "playing",
                     "winnerTeam" to if (finished) otherTeam else "",
                     "turnUid" to room.hostUid,
-                    "lastEvent" to "$myName se fue al mazo. +$pts piedras para Equipo $otherTeam",
+                    "turnStartedAt" to FieldValue.serverTimestamp(),
+                    "showdownSummary" to "$myName se fue al mazo · +$pts para Eq. $otherTeam",
+                    "lastEvent" to "$myName se fue al mazo. +$pts piedra${if (pts > 1) "s" else ""} para Eq. $otherTeam",
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-            sendRoomMessageInternal(room.id, room.playerUids, "$myName se fue al mazo (+$pts para Equipo $otherTeam)", "chant")
+            sendRoomMessageInternal(room.id, room.playerUids, "$myName se fue al mazo (+$pts para Eq. $otherTeam)", "chant")
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendQuickReaction(room: MultiplayerRoom, text: String): Result<Unit> {
+        val clean = text.trim().take(60)
+        if (clean.isBlank()) return Result.success(Unit)
+        val path = "rooms/${room.id}"
+        return try {
+            val uid = requireUserId()
+            db.collection("rooms").document(room.id).update(
+                mapOf(
+                    "quickReactionUid" to uid,
+                    "quickReactionText" to clean,
+                    "quickReactionAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendTeamSignal(
+        room: MultiplayerRoom,
+        signalCode: String,
+        signalTitle: String,
+        gesture: String
+    ): Result<Unit> {
+        val path = "rooms/${room.id}/signals"
+        return try {
+            val uid = requireUserId()
+            val myIdx = room.playerUids.indexOf(uid)
+            if (myIdx < 0) return Result.failure(IllegalStateException("No estás en esta mesa."))
+            val myTeam = room.playerTeams.getOrElse(myIdx) { "A" }
+            val myName = room.playerNames.getOrElse(myIdx) { "Jugador" }.take(50)
+            val partnerUids = room.playerUids.indices
+                .filter { room.playerTeams.getOrElse(it) { "" } == myTeam }
+                .map { room.playerUids[it] }
+                .take(2)
+            db.collection("rooms").document(room.id).collection("signals").document().set(
+                mapOf(
+                    "senderUid" to uid,
+                    "senderName" to myName,
+                    "team" to myTeam,
+                    "partnerUids" to partnerUids,
+                    "signalCode" to signalCode.take(32),
+                    "signalTitle" to signalTitle.take(60),
+                    "gesture" to gesture.take(100),
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
         }
     }

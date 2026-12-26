@@ -21,8 +21,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Flag
@@ -30,6 +33,8 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -75,6 +80,7 @@ import com.example.data.MultiplayerRoom
 import com.example.data.UiState
 import com.example.domain.SpanishCard
 import com.example.domain.TrucoEngine
+import com.example.domain.TrucoRulesCatalog
 import com.example.ui.components.SpanishCardView
 import com.example.ui.components.TableSeatData
 import com.example.ui.components.TrucoTableView
@@ -93,9 +99,14 @@ fun PlayScreen(
     defaultPlayerCount: Int,
     defaultTargetScore: Int,
     defaultWithFlor: Boolean,
+    soundEnabled: Boolean = true,
+    onToggleSound: () -> Unit = {},
     onPlayCard: (SpanishCard) -> Unit,
     onCallChant: (String) -> Unit,
     onRespondBotCall: (Boolean) -> Unit,
+    onRaiseBotCall: (String) -> Unit = {},
+    onSendBotSignal: (TrucoRulesCatalog.QuickSena) -> Unit = {},
+    onSendBotReaction: (String) -> Unit = {},
     onFoldBotHand: () -> Unit,
     onNextBotHand: () -> Unit,
     onNewBotMatch: () -> Unit,
@@ -124,11 +135,22 @@ fun PlayScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Mesa de Juego", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                IconButton(onClick = onOpenRules) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.MenuBook,
-                        contentDescription = stringResource(R.string.cd_rules_button)
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onToggleSound,
+                        modifier = Modifier.testTag("play_mute_button")
+                    ) {
+                        Icon(
+                            imageVector = if (soundEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                            contentDescription = if (soundEnabled) "Silenciar sonidos" else "Activar sonidos"
+                        )
+                    }
+                    IconButton(onClick = onOpenRules) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.MenuBook,
+                            contentDescription = stringResource(R.string.cd_rules_button)
+                        )
+                    }
                 }
             }
 
@@ -175,6 +197,9 @@ fun PlayScreen(
                     onPlayCard = onPlayCard,
                     onCallChant = onCallChant,
                     onRespondBotCall = onRespondBotCall,
+                    onRaiseBotCall = onRaiseBotCall,
+                    onSendBotSignal = onSendBotSignal,
+                    onSendBotReaction = onSendBotReaction,
                     onFoldBotHand = onFoldBotHand,
                     onNextBotHand = onNextBotHand,
                     onNewBotMatch = onNewBotMatch,
@@ -466,6 +491,9 @@ private fun BotTableContent(
     onPlayCard: (SpanishCard) -> Unit,
     onCallChant: (String) -> Unit,
     onRespondBotCall: (Boolean) -> Unit,
+    onRaiseBotCall: (String) -> Unit,
+    onSendBotSignal: (TrucoRulesCatalog.QuickSena) -> Unit,
+    onSendBotReaction: (String) -> Unit,
     onFoldBotHand: () -> Unit,
     onNextBotHand: () -> Unit,
     onNewBotMatch: () -> Unit,
@@ -478,6 +506,7 @@ private fun BotTableContent(
         TrucoEngine.evaluateFlor(state.userHand, state.vira)
     }
     val isPairs = state.playerCount == 4
+    var showSenasSheet by remember { mutableStateOf(false) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isCompact = maxHeight < 650.dp
@@ -563,6 +592,10 @@ private fun BotTableContent(
                     state.hands.getOrNull(seat)?.size ?: 0
                 }
 
+                val bubbleFor: (Int) -> com.example.viewmodel.SeatBubble? = { seat ->
+                    state.seatBubbles[seat]
+                }
+
                 val bottomSeat = TableSeatData(
                     name = "Tú",
                     team = "A",
@@ -571,7 +604,9 @@ private fun BotTableContent(
                     isMano = state.manoSeat == 0,
                     cardsRemaining = state.userHand.size,
                     playedCards = seatPlayed(0),
-                    wonTrickIndices = wonA
+                    wonTrickIndices = wonA,
+                    floatingBubble = bubbleFor(0)?.text,
+                    isSignalBubble = bubbleFor(0)?.isSignal == true
                 )
                 val topSeat = if (isPairs) {
                     TableSeatData(
@@ -581,7 +616,9 @@ private fun BotTableContent(
                         isMano = state.manoSeat == 2,
                         cardsRemaining = seatRemaining(2),
                         playedCards = seatPlayed(2),
-                        wonTrickIndices = wonA
+                        wonTrickIndices = wonA,
+                        floatingBubble = bubbleFor(2)?.text,
+                        isSignalBubble = bubbleFor(2)?.isSignal == true
                     )
                 } else {
                     TableSeatData(
@@ -591,7 +628,9 @@ private fun BotTableContent(
                         isMano = state.manoSeat == 1,
                         cardsRemaining = seatRemaining(1),
                         playedCards = seatPlayed(1),
-                        wonTrickIndices = wonB
+                        wonTrickIndices = wonB,
+                        floatingBubble = bubbleFor(1)?.text,
+                        isSignalBubble = bubbleFor(1)?.isSignal == true
                     )
                 }
                 val rightSeat = if (isPairs) {
@@ -602,7 +641,9 @@ private fun BotTableContent(
                         isMano = state.manoSeat == 1,
                         cardsRemaining = seatRemaining(1),
                         playedCards = seatPlayed(1),
-                        wonTrickIndices = wonB
+                        wonTrickIndices = wonB,
+                        floatingBubble = bubbleFor(1)?.text,
+                        isSignalBubble = bubbleFor(1)?.isSignal == true
                     )
                 } else null
                 val leftSeat = if (isPairs) {
@@ -613,7 +654,9 @@ private fun BotTableContent(
                         isMano = state.manoSeat == 3,
                         cardsRemaining = seatRemaining(3),
                         playedCards = seatPlayed(3),
-                        wonTrickIndices = wonB
+                        wonTrickIndices = wonB,
+                        floatingBubble = bubbleFor(3)?.text,
+                        isSignalBubble = bubbleFor(3)?.isSignal == true
                     )
                 } else null
 
@@ -645,9 +688,24 @@ private fun BotTableContent(
                 )
             }
 
-            // Pending Bot Chant Response
+            // Pending Bot Chant Response (supports Quiero, No quiero & Counter-raise!)
             if (state.pendingCall.isNotBlank() && state.pendingFrom == "B") {
                 item {
+                    val raiseOption: Pair<String, String>? = when (state.pendingCall) {
+                        "truco" -> "retruco" to "¡Retruco!"
+                        "retruco" -> "vale9" to "¡Vale 9!"
+                        "vale9" -> "partido" to "¡Vale Juego!"
+                        "envido" -> "envido_doble" to "Envido +4"
+                        "envido_doble" -> "falta_envido" to "Falta Envido"
+                        else -> null
+                    }
+                    val callTitle = when (state.pendingCall) {
+                        "envido_doble" -> "ENVIDO Y ENVIDO"
+                        "falta_envido" -> "FALTA ENVIDO"
+                        "vale9" -> "VALE NUEVE"
+                        "partido" -> "VALE JUEGO"
+                        else -> state.pendingCall.uppercase()
+                    }
                     Card(
                         colors = CardDefaults.cardColors(containerColor = GoldBright),
                         shape = RoundedCornerShape(16.dp),
@@ -658,21 +716,43 @@ private fun BotTableContent(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                "${state.pendingCallerName.ifBlank { "Rival" }} cantó: ¡${state.pendingCall.uppercase()}!",
+                                "${state.pendingCallerName.ifBlank { "Rival" }} cantó: ¡$callTitle!",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = EmeraldDeep,
                                 fontWeight = FontWeight.Bold
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(
-                                    onClick = { onRespondBotCall(true) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep, contentColor = Color.White),
-                                    modifier = Modifier.weight(1f).height(48.dp)
-                                ) { Text("¡Quiero!") }
-                                OutlinedButton(
-                                    onClick = { onRespondBotCall(false) },
-                                    modifier = Modifier.weight(1f).height(48.dp)
-                                ) { Text("No quiero", color = EmeraldDeep) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (state.pendingCall == "flor") {
+                                    if (florRes.hasFlor) {
+                                        Button(
+                                            onClick = { onRespondBotCall(true) },
+                                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep, contentColor = Color.White),
+                                            modifier = Modifier.weight(1f).height(48.dp)
+                                        ) { Text("¡Contraflor!") }
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onRespondBotCall(false) },
+                                        modifier = Modifier.weight(1f).height(48.dp)
+                                    ) { Text("Anotar Flor", color = EmeraldDeep) }
+                                } else {
+                                    Button(
+                                        onClick = { onRespondBotCall(true) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldDeep, contentColor = Color.White),
+                                        modifier = Modifier.weight(1f).height(48.dp)
+                                    ) { Text("¡Quiero!", maxLines = 1) }
+                                    OutlinedButton(
+                                        onClick = { onRespondBotCall(false) },
+                                        modifier = Modifier.weight(1f).height(48.dp)
+                                    ) { Text("No quiero", color = EmeraldDeep, maxLines = 1) }
+                                }
+                            }
+                            if (raiseOption != null) {
+                                FilledTonalButton(
+                                    onClick = { onRaiseBotCall(raiseOption.first) },
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                ) {
+                                    Text("Subir apuesta: ${raiseOption.second}", fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
@@ -837,8 +917,82 @@ private fun BotTableContent(
                     }
                 }
             }
+
+            // Señas privadas (2 vs 2) + reacciones criollas rápidas con los bots
+            item {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isPairs) {
+                        item {
+                            Surface(
+                                onClick = { showSenasSheet = true },
+                                color = EmeraldDeep,
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, GoldBright),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(48.dp)
+                                    .testTag("bot_senas_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Visibility,
+                                        contentDescription = null,
+                                        tint = GoldBright,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Señas",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = GoldBright
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    items(TrucoRulesCatalog.quickReactionChips) { phrase ->
+                        Surface(
+                            onClick = { onSendBotReaction(phrase) },
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(48.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp)
+                            ) {
+                                Text(
+                                    text = phrase,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
         }
+    }
+
+    if (showSenasSheet && isPairs) {
+        SenasBottomSheet(
+            onSelectSena = { sena ->
+                showSenasSheet = false
+                onSendBotSignal(sena)
+            },
+            onDismiss = { showSenasSheet = false }
+        )
     }
 }
 

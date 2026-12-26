@@ -237,6 +237,7 @@ private fun AuthenticatedApp(
     }
 
     val settings by trucoVm.settings.collectAsStateWithLifecycle()
+    val botMemory by trucoVm.botMemory.collectAsStateWithLifecycle()
     val scoreboard by trucoVm.scoreboard.collectAsStateWithLifecycle()
     val botGame by trucoVm.botGame.collectAsStateWithLifecycle()
     val profileState by trucoVm.profileState.collectAsStateWithLifecycle()
@@ -247,6 +248,7 @@ private fun AuthenticatedApp(
     val activeRoom by trucoVm.activeRoom.collectAsStateWithLifecycle()
     val myOnlineHand by trucoVm.myOnlineHand.collectAsStateWithLifecycle()
     val roomMessages by trucoVm.roomMessages.collectAsStateWithLifecycle()
+    val teamSignals by trucoVm.teamSignals.collectAsStateWithLifecycle()
     val toastMessage by trucoVm.toastMessage.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -356,9 +358,14 @@ private fun AuthenticatedApp(
                                 defaultPlayerCount = settings.defaultPlayerCount,
                                 defaultTargetScore = settings.defaultTargetScore,
                                 defaultWithFlor = settings.withFlor,
+                                soundEnabled = settings.soundEnabled,
+                                onToggleSound = trucoVm::toggleSound,
                                 onPlayCard = trucoVm::userPlayCard,
                                 onCallChant = trucoVm::userCallChant,
                                 onRespondBotCall = trucoVm::userRespondBotCall,
+                                onRaiseBotCall = trucoVm::userRaiseBotCall,
+                                onSendBotSignal = trucoVm::userSendBotSignal,
+                                onSendBotReaction = trucoVm::userSendBotReaction,
                                 onFoldBotHand = trucoVm::userFoldBotHand,
                                 onNextBotHand = trucoVm::dealNextBotHand,
                                 onNewBotMatch = { trucoVm.startNewBotMatch() },
@@ -397,6 +404,7 @@ private fun AuthenticatedApp(
                         composable(AppRoutes.SETTINGS) {
                             SettingsScreen(
                                 settings = settings,
+                                botMemory = botMemory,
                                 userName = userName,
                                 userEmail = userEmail,
                                 isGuest = isGuest,
@@ -406,6 +414,8 @@ private fun AuthenticatedApp(
                                 onWithFlorChange = trucoVm::setWithFlor,
                                 onNotificationsChange = trucoVm::setNotificationsEnabled,
                                 onHapticsChange = trucoVm::setHapticsEnabled,
+                                onSoundChange = trucoVm::setSoundEnabled,
+                                onResetBotMemory = trucoVm::resetBotMemory,
                                 onOpenRules = { navController.navigate(AppRoutes.RULES) },
                                 onRequestGoogleSignIn = requestGoogleSignIn,
                                 onSignOut = {
@@ -426,13 +436,20 @@ private fun AuthenticatedApp(
                                 room = activeRoom,
                                 myHand = myOnlineHand,
                                 messages = roomMessages,
+                                teamSignals = teamSignals,
                                 currentUserId = currentUserId,
+                                soundEnabled = settings.soundEnabled,
+                                onToggleSound = trucoVm::toggleSound,
+                                onTimerTick = { trucoVm.playSound(com.example.audio.TrucoSoundEffect.TIMER_TICK) },
                                 onDealHand = trucoVm::dealOnlineHand,
                                 onPlayCard = trucoVm::playOnlineCard,
                                 onCallChant = trucoVm::sendOnlineChant,
                                 onRespondChant = trucoVm::respondOnlineChant,
                                 onFold = trucoVm::foldOnlineHand,
                                 onSendChat = trucoVm::sendChat,
+                                onSendQuickReaction = trucoVm::sendQuickReaction,
+                                onSendTeamSignal = trucoVm::sendTeamSignal,
+                                onTurnTimeout = trucoVm::handleOnlineTurnTimeout,
                                 onBack = {
                                     trucoVm.closeRoom()
                                     navController.popBackStack()

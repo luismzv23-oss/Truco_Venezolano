@@ -70,7 +70,7 @@
     },
     "MultiplayerRoom": {
       "title": "MultiplayerRoom",
-      "description": "Sala multijugador en línea de Truco Venezolano (2 o 4 jugadores, sin PII).",
+      "description": "Sala multijugador en línea de Truco Venezolano (2 o 4 jugadores reales, sin PII).",
       "type": "object",
       "properties": {
         "hostUid": { "type": "string" },
@@ -88,19 +88,29 @@
         "trickNumber": { "type": "integer" },
         "manoIndex": { "type": "integer" },
         "turnUid": { "type": "string" },
+        "pendingReturnTurnUid": { "type": "string", "description": "UID exacto al que regresa el turno tras responder un canto." },
+        "handFinished": { "type": "boolean", "description": "Indica que la mano terminó (No quiero, Al mazo o 3ra baza)." },
+        "turnStartedAt": { "type": "string", "format": "date-time", "description": "Marca de servidor de inicio del turno de 30 s." },
+        "turnDurationSec": { "type": "integer", "description": "Duración del turno en segundos (por defecto 30)." },
         "viraCode": { "type": "string" },
-        "tableCards": { "type": "array", "description": "Cartas sobre la mesa (máx 4)." },
+        "tableCards": { "type": "array", "description": "Cartas sobre la mesa (máx 12)." },
         "trickWinners": { "type": "array", "description": "Ganadores de cada baza (máx 3)." },
         "trucoLevel": { "type": "integer" },
         "trucoCallerTeam": { "type": "string" },
         "envidoState": { "type": "string" },
         "envidoStake": { "type": "integer" },
         "envidoCallerTeam": { "type": "string" },
+        "envidoReveals": { "type": "array", "description": "Puntajes reales de Envido mostrados al aceptar." },
         "florState": { "type": "string" },
         "florCallerTeam": { "type": "string" },
+        "florReveals": { "type": "array", "description": "Puntajes reales de Flor mostrados al aceptar." },
+        "showdownSummary": { "type": "string", "description": "Resumen visible de la comparación de Envido o Flor." },
         "pendingCall": { "type": "string" },
         "pendingFromTeam": { "type": "string" },
         "pendingFromUid": { "type": "string" },
+        "quickReactionUid": { "type": "string" },
+        "quickReactionText": { "type": "string" },
+        "quickReactionAt": { "type": "string", "format": "date-time" },
         "lastEvent": { "type": "string" },
         "winnerTeam": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
@@ -135,6 +145,22 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
       },
       "required": ["senderUid", "senderName", "text", "memberUids", "kind", "createdAt"]
+    },
+    "TeamSignal": {
+      "title": "TeamSignal",
+      "description": "Seña privada entre compañeros de pareja en salas de 4 jugadores.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "team": { "type": "string", "enum": ["A", "B"] },
+        "partnerUids": { "type": "array", "description": "Exactamente los UIDs de la pareja (máx 2)." },
+        "signalCode": { "type": "string" },
+        "signalTitle": { "type": "string" },
+        "gesture": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["senderUid", "senderName", "team", "partnerUids", "signalCode", "signalTitle", "gesture", "createdAt"]
     }
   },
   "firestore": {
@@ -161,6 +187,10 @@
     "/rooms/{roomId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Mensajes de chat integrado en la sala."
+    },
+    "/rooms/{roomId}/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/TeamSignal" },
+      "description": "Señas privadas entre compañeros de pareja (invisibles para el rival)."
     }
   }
 }

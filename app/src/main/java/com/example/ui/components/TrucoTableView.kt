@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -52,7 +58,9 @@ data class TableSeatData(
     val isMano: Boolean = false,
     val cardsRemaining: Int = 0,
     val playedCards: List<SpanishCard> = emptyList(),
-    val wonTrickIndices: Set<Int> = emptySet()
+    val wonTrickIndices: Set<Int> = emptySet(),
+    val floatingBubble: String? = null,
+    val isSignalBubble: Boolean = false
 )
 
 private val WoodLight = Color(0xFF7A4522)
@@ -356,6 +364,11 @@ private fun BoxlessHorizontalSeat(
         modifier = Modifier.fillMaxWidth()
     ) {
         if (isTop) {
+            SeatFloatingBubble(
+                text = seat.floatingBubble,
+                isSignal = seat.isSignalBubble,
+                compact = compact
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -392,6 +405,11 @@ private fun BoxlessHorizontalSeat(
                 compact = compact,
                 emptyHint = "Tira tu carta aquí"
             )
+            SeatFloatingBubble(
+                text = seat.floatingBubble,
+                isSignal = seat.isSignalBubble,
+                compact = compact
+            )
             SeatPillBadge(
                 seat = seat,
                 isAlly = isAlly,
@@ -417,6 +435,11 @@ private fun BoxlessSideSeat(
         horizontalAlignment = if (isLeft) Alignment.Start else Alignment.End,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        SeatFloatingBubble(
+            text = seat.floatingBubble,
+            isSignal = seat.isSignalBubble,
+            compact = true
+        )
         SeatPillBadge(
             seat = seat,
             isAlly = isAlly,
@@ -839,6 +862,54 @@ private fun SeatPillBadge(
                     color = Color(0xCCDFEFE6)
                 )
             }
+        }
+    }
+}
+
+/**
+ * Globo efímero flotante sobre el asiento:
+ * - Ámbar/dorado brillante para seña privada al compañero
+ * - Marfil suave para reacción/frase criolla rápida
+ */
+@Composable
+private fun SeatFloatingBubble(
+    text: String?,
+    isSignal: Boolean,
+    compact: Boolean
+) {
+    AnimatedVisibility(
+        visible = !text.isNullOrBlank(),
+        enter = fadeIn() + scaleIn(initialScale = 0.85f),
+        exit = fadeOut() + scaleOut(targetScale = 0.85f)
+    ) {
+        val bgColor = if (isSignal) Color(0xF53B2804) else Color(0xF5FFFDF5)
+        val borderColor = if (isSignal) GoldBright else GoldBurnished.copy(alpha = 0.65f)
+        val textColor = if (isSignal) Color(0xFFFFF0A8) else EmeraldDeep
+        Surface(
+            color = bgColor,
+            shape = RoundedCornerShape(999.dp),
+            modifier = Modifier
+                .shadow(if (isSignal) 8.dp else 4.dp, RoundedCornerShape(999.dp))
+                .border(
+                    width = if (isSignal) 1.5.dp else 1.dp,
+                    color = borderColor,
+                    shape = RoundedCornerShape(999.dp)
+                )
+        ) {
+            Text(
+                text = text.orEmpty(),
+                fontSize = if (compact) 8.5.sp else 9.5.sp,
+                lineHeight = if (compact) 11.sp else 12.sp,
+                fontWeight = if (isSignal) FontWeight.ExtraBold else FontWeight.Bold,
+                color = textColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(
+                    horizontal = if (compact) 7.dp else 9.dp,
+                    vertical = if (compact) 2.dp else 3.dp
+                )
+            )
         }
     }
 }

@@ -18,7 +18,8 @@ data class AppSettings(
     val defaultPlayerCount: Int = 4,
     val withFlor: Boolean = true,
     val notificationsEnabled: Boolean = true,
-    val hapticsEnabled: Boolean = true
+    val hapticsEnabled: Boolean = true,
+    val soundEnabled: Boolean = true
 )
 
 class SettingsStore(private val context: Context) {
@@ -29,6 +30,7 @@ class SettingsStore(private val context: Context) {
         val WITH_FLOR = booleanPreferencesKey("with_flor")
         val NOTIFICATIONS = booleanPreferencesKey("notifications_enabled")
         val HAPTICS = booleanPreferencesKey("haptics_enabled")
+        val SOUND = booleanPreferencesKey("sound_enabled")
     }
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -40,7 +42,8 @@ class SettingsStore(private val context: Context) {
             defaultPlayerCount = if (prefs[Keys.PLAYER_COUNT] == 2) 2 else 4,
             withFlor = prefs[Keys.WITH_FLOR] ?: true,
             notificationsEnabled = prefs[Keys.NOTIFICATIONS] ?: true,
-            hapticsEnabled = prefs[Keys.HAPTICS] ?: true
+            hapticsEnabled = prefs[Keys.HAPTICS] ?: true,
+            soundEnabled = prefs[Keys.SOUND] ?: true
         )
     }
 
@@ -66,5 +69,9 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setHapticsEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.HAPTICS] = enabled }
+    }
+
+    suspend fun setSoundEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.SOUND] = enabled }
     }
 }

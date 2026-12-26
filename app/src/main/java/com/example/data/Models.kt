@@ -96,6 +96,10 @@ data class MultiplayerRoom(
     val trickNumber: Long = 1L,
     val manoIndex: Long = 0L,
     val turnUid: String = "",
+    val pendingReturnTurnUid: String = "",
+    val handFinished: Boolean = false,
+    val turnStartedAt: Timestamp? = null,
+    val turnDurationSec: Long = 30L,
     val viraCode: String = "",
     val tableCards: List<String> = emptyList(),
     val trickWinners: List<String> = emptyList(),
@@ -104,11 +108,17 @@ data class MultiplayerRoom(
     val envidoState: String = "",
     val envidoStake: Long = 0L,
     val envidoCallerTeam: String = "",
+    val envidoReveals: List<String> = emptyList(),
     val florState: String = "",
     val florCallerTeam: String = "",
+    val florReveals: List<String> = emptyList(),
+    val showdownSummary: String = "",
     val pendingCall: String = "",
     val pendingFromTeam: String = "",
     val pendingFromUid: String = "",
+    val quickReactionUid: String = "",
+    val quickReactionText: String = "",
+    val quickReactionAt: Timestamp? = null,
     val lastEvent: String = "",
     val winnerTeam: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -136,5 +146,19 @@ data class ChatMessage(
     val text: String = "",
     val memberUids: List<String> = emptyList(),
     val kind: String = "text", // text | chant | system
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class TeamSignal(
+    @DocumentId val id: String = "",
+    val senderUid: String = "",
+    val senderName: String = "",
+    val team: String = "A",
+    val partnerUids: List<String> = emptyList(),
+    val signalCode: String = "",
+    val signalTitle: String = "",
+    val gesture: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
 )

@@ -368,4 +368,37 @@ object TrucoRulesCatalog {
         "¡No quiero!",
         "¡Buena mano!"
     )
+
+    val quickReactionChips = listOf(
+        "¡Tira duro!",
+        "¡Miedo no hay!",
+        "¡Te cacé!",
+        "¡Buena esa!",
+        "¡Vamos!",
+        "¡Cuidado Perico!",
+        "¡Epa!",
+        "¡Mala mía!",
+        "¡A cobrar!",
+        "¡Qué mano!"
+    )
+
+    data class QuickSena(
+        val code: String,
+        val title: String,
+        val shortGesture: String,
+        val iconTag: String
+    )
+
+    val quickSenas = listOf(
+        QuickSena("perico", "Perico", "Levantó las cejas", "CEJAS"),
+        QuickSena("perica", "Perica", "Guiñó un ojo", "GUIÑO"),
+        QuickSena("espadilla", "As Espadas", "Lengua derecha", "E1"),
+        QuickSena("bastillo", "As Bastos", "Lengua izquierda", "B1"),
+        QuickSena("7_espadas", "7 Espadas", "Punta derecha", "E7"),
+        QuickSena("7_oros", "7 Oros", "Punta izquierda", "O7"),
+        QuickSena("tres", "Tengo 3", "Mordió el labio", "3"),
+        QuickSena("dos", "Tengo 2", "Frunció labios", "2"),
+        QuickSena("flor", "Con Flor", "Infló cachetes", "FLOR"),
+        QuickSena("nada", "Sin nada", "Cerró los ojos", "CERO")
+    )
 }

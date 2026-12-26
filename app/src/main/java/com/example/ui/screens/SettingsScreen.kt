@@ -22,9 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,12 +44,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AppSettings
+import com.example.data.BotProfileMemory
 import com.example.notifications.TurnNotifier
 import com.example.ui.theme.ThemeMode
 
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    botMemory: BotProfileMemory = BotProfileMemory(),
     userName: String,
     userEmail: String,
     isGuest: Boolean,
@@ -57,6 +61,8 @@ fun SettingsScreen(
     onWithFlorChange: (Boolean) -> Unit,
     onNotificationsChange: (Boolean) -> Unit,
     onHapticsChange: (Boolean) -> Unit,
+    onSoundChange: (Boolean) -> Unit = {},
+    onResetBotMemory: () -> Unit = {},
     onOpenRules: () -> Unit,
     onRequestGoogleSignIn: () -> Unit,
     onSignOut: () -> Unit,
@@ -267,6 +273,72 @@ fun SettingsScreen(
                                 Text("Vibración al anotar", style = MaterialTheme.typography.titleSmall)
                             }
                             Switch(checked = settings.hapticsEnabled, onCheckedChange = onHapticsChange)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Column {
+                                    Text("Efectos de sonido", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "Cartas, piedras, cantos, señas y reacciones.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = settings.soundEnabled,
+                                onCheckedChange = onSoundChange,
+                                modifier = Modifier.testTag("sound_switch")
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Adaptive Bot Memory Card
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Psychology, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Column {
+                                Text("Memoria de los Bots Criollos", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Perfil detectado: ${botMemory.styleLabel}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Manos analizadas: ${botMemory.handsPlayed}", style = MaterialTheme.typography.bodySmall)
+                            Text("Farol est.: ${(botMemory.trucoBluffRate * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                            Text("Cautela: ${(botMemory.cautionRate * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                        }
+                        OutlinedButton(
+                            onClick = onResetBotMemory,
+                            modifier = Modifier.height(48.dp).testTag("reset_bot_memory_button")
+                        ) {
+                            Text("Reiniciar memoria de bots")
                         }
                     }
                 }

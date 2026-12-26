@@ -33,7 +33,19 @@ service cloud.firestore {
     }
 
     function isValidStringList(lst, maxSize) {
-      return lst is list && lst.size() <= maxSize && (lst.size() == 0 || lst[0] is string);
+      return lst is list && lst.size() <= maxSize;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptList(data, key, maxSize) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxSize);
+    }
+
+    function isOptTs(data, key) {
+      return !(key in data) || isValidTimestamp(data[key]);
     }
 
     // --- Validation Blueprints ---
@@ -97,38 +109,48 @@ service cloud.firestore {
     }
 
     function isValidRoom(data) {
-      return data.keys().hasAll(['hostUid', 'roomCode', 'status', 'maxPlayers', 'targetScore', 'withFlor', 'playerUids', 'playerNames', 'playerTeams', 'scoreA', 'scoreB', 'handNumber', 'trickNumber', 'manoIndex', 'turnUid', 'viraCode', 'tableCards', 'trickWinners', 'trucoLevel', 'trucoCallerTeam', 'envidoState', 'envidoStake', 'envidoCallerTeam', 'florState', 'florCallerTeam', 'pendingCall', 'pendingFromTeam', 'pendingFromUid', 'lastEvent', 'winnerTeam', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['hostUid', 'roomCode', 'status', 'maxPlayers', 'targetScore', 'withFlor', 'playerUids', 'playerNames', 'playerTeams', 'scoreA', 'scoreB', 'handNumber', 'trickNumber', 'manoIndex', 'turnUid', 'viraCode', 'tableCards', 'trickWinners', 'trucoLevel', 'trucoCallerTeam', 'envidoState', 'envidoStake', 'envidoCallerTeam', 'florState', 'florCallerTeam', 'pendingCall', 'pendingFromTeam', 'pendingFromUid', 'lastEvent', 'winnerTeam', 'createdAt', 'updatedAt']) &&
-             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+      return data.keys().hasOnly([
+               'hostUid', 'roomCode', 'status', 'maxPlayers', 'targetScore', 'withFlor',
+               'playerUids', 'playerNames', 'playerTeams', 'scoreA', 'scoreB',
+               'handNumber', 'trickNumber', 'manoIndex', 'turnUid', 'pendingReturnTurnUid',
+               'handFinished', 'turnStartedAt', 'turnDurationSec',
+               'viraCode', 'tableCards', 'trickWinners', 'trucoLevel', 'trucoCallerTeam',
+               'envidoState', 'envidoStake', 'envidoCallerTeam', 'envidoReveals',
+               'florState', 'florCallerTeam', 'florReveals', 'showdownSummary',
+               'pendingCall', 'pendingFromTeam', 'pendingFromUid',
+               'quickReactionUid', 'quickReactionText', 'quickReactionAt',
+               'lastEvent', 'winnerTeam', 'createdAt', 'updatedAt'
+             ]) &&
+             data.hostUid is string && data.hostUid.size() <= 128 &&
              data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 10 &&
              data.status in ['waiting', 'playing', 'finished'] &&
              data.maxPlayers in [2, 4] &&
              data.targetScore in [12, 24] &&
              data.withFlor is bool &&
-             isValidStringList(data.playerUids, 4) && data.playerUids.size() >= 1 &&
-             isValidStringList(data.playerNames, 4) && data.playerNames.size() == data.playerUids.size() &&
-             isValidStringList(data.playerTeams, 4) && data.playerTeams.size() == data.playerUids.size() &&
+             data.playerUids is list && data.playerUids.size() >= 1 && data.playerUids.size() <= 4 &&
+             data.playerNames is list && data.playerNames.size() == data.playerUids.size() &&
+             data.playerTeams is list && data.playerTeams.size() == data.playerUids.size() &&
              data.scoreA is int && data.scoreA >= 0 && data.scoreA <= 100 &&
              data.scoreB is int && data.scoreB >= 0 && data.scoreB <= 100 &&
              data.handNumber is int && data.handNumber >= 0 && data.handNumber <= 500 &&
              data.trickNumber is int && data.trickNumber >= 1 && data.trickNumber <= 3 &&
              data.manoIndex is int && data.manoIndex >= 0 && data.manoIndex <= 3 &&
-             data.turnUid is string && data.turnUid.size() <= 128 &&
-             data.viraCode is string && data.viraCode.size() <= 10 &&
-             isValidStringList(data.tableCards, 12) &&
-             isValidStringList(data.trickWinners, 3) &&
              data.trucoLevel is int && data.trucoLevel >= 0 && data.trucoLevel <= 4 &&
-             data.trucoCallerTeam in ['', 'A', 'B'] &&
-             data.envidoState is string && data.envidoState.size() <= 24 &&
              data.envidoStake is int && data.envidoStake >= 0 && data.envidoStake <= 24 &&
-             data.envidoCallerTeam in ['', 'A', 'B'] &&
-             data.florState is string && data.florState.size() <= 24 &&
-             data.florCallerTeam in ['', 'A', 'B'] &&
-             data.pendingCall is string && data.pendingCall.size() <= 32 &&
-             data.pendingFromTeam in ['', 'A', 'B'] &&
-             data.pendingFromUid is string && data.pendingFromUid.size() <= 128 &&
+             data.tableCards is list && data.tableCards.size() <= 12 &&
+             data.trickWinners is list && data.trickWinners.size() <= 3 &&
              data.lastEvent is string && data.lastEvent.size() <= 180 &&
              data.winnerTeam in ['', 'A', 'B'] &&
+             isOptStr(data, 'pendingReturnTurnUid', 128) &&
+             (!('handFinished' in data) || data.handFinished is bool) &&
+             isOptTs(data, 'turnStartedAt') &&
+             (!('turnDurationSec' in data) || (data.turnDurationSec is int && data.turnDurationSec >= 5 && data.turnDurationSec <= 120)) &&
+             isOptList(data, 'envidoReveals', 4) &&
+             isOptList(data, 'florReveals', 4) &&
+             isOptStr(data, 'showdownSummary', 200) &&
+             isOptStr(data, 'quickReactionUid', 128) &&
+             isOptStr(data, 'quickReactionText', 60) &&
+             isOptTs(data, 'quickReactionAt') &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -152,6 +174,19 @@ service cloud.firestore {
              data.text is string && data.text.size() >= 1 && data.text.size() <= 300 &&
              isValidStringList(data.memberUids, 4) && data.memberUids.size() >= 1 &&
              data.kind in ['text', 'chant', 'system'] &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidTeamSignal(data) {
+      return data.keys().hasAll(['senderUid', 'senderName', 'team', 'partnerUids', 'signalCode', 'signalTitle', 'gesture', 'createdAt']) &&
+             data.keys().hasOnly(['senderUid', 'senderName', 'team', 'partnerUids', 'signalCode', 'signalTitle', 'gesture', 'createdAt']) &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50 &&
+             data.team in ['A', 'B'] &&
+             isValidStringList(data.partnerUids, 2) && data.partnerUids.size() >= 1 &&
+             data.signalCode is string && data.signalCode.size() >= 1 && data.signalCode.size() <= 32 &&
+             data.signalTitle is string && data.signalTitle.size() >= 1 && data.signalTitle.size() <= 60 &&
+             data.gesture is string && data.gesture.size() >= 1 && data.gesture.size() <= 100 &&
              isValidTimestamp(data.createdAt);
     }
 
@@ -253,7 +288,7 @@ service cloud.firestore {
                            incoming().playerUids.size() == existing().playerUids.size() + 1 &&
                            incoming().playerUids.size() <= existing().maxPlayers &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'playerUids', 'playerNames', 'playerTeams', 'status', 'lastEvent', 'updatedAt'
+                             'playerUids', 'playerNames', 'playerTeams', 'status', 'lastEvent', 'updatedAt', 'turnStartedAt'
                            ])
                          ) ||
                          // Action: Active room member gameplay update
@@ -262,10 +297,15 @@ service cloud.firestore {
                            incoming().playerUids == existing().playerUids &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'status', 'scoreA', 'scoreB', 'handNumber', 'trickNumber',
-                             'manoIndex', 'turnUid', 'viraCode', 'tableCards', 'trickWinners',
+                             'manoIndex', 'turnUid', 'pendingReturnTurnUid', 'handFinished',
+                             'turnStartedAt', 'turnDurationSec',
+                             'viraCode', 'tableCards', 'trickWinners',
                              'trucoLevel', 'trucoCallerTeam', 'envidoState', 'envidoStake',
-                             'envidoCallerTeam', 'florState', 'florCallerTeam', 'pendingCall',
-                             'pendingFromTeam', 'pendingFromUid', 'lastEvent', 'winnerTeam', 'updatedAt'
+                             'envidoCallerTeam', 'envidoReveals',
+                             'florState', 'florCallerTeam', 'florReveals', 'showdownSummary',
+                             'pendingCall', 'pendingFromTeam', 'pendingFromUid',
+                             'quickReactionUid', 'quickReactionText', 'quickReactionAt',
+                             'lastEvent', 'winnerTeam', 'updatedAt'
                            ])
                          )
                        );
@@ -315,6 +355,21 @@ service cloud.firestore {
                          isValidChatMessage(incoming()) &&
                          incoming().senderUid == request.auth.uid &&
                          request.auth.uid in incoming().memberUids;
+        allow update, delete: if false;
+      }
+
+      // Subcollection: /rooms/{roomId}/signals/{signalId} (Private 2v2 teammate signals)
+      match /signals/{signalId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(signalId) &&
+                      request.auth.uid in existing().partnerUids;
+        allow list: if isSignedIn() &&
+                       request.auth.uid in resource.data.partnerUids;
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(signalId) &&
+                         isValidTeamSignal(incoming()) &&
+                         incoming().senderUid == request.auth.uid &&
+                         request.auth.uid in incoming().partnerUids;
         allow update, delete: if false;
       }
     }
