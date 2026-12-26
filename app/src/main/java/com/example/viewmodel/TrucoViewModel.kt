@@ -167,7 +167,7 @@ class TrucoViewModel(
     val isGuest: Boolean = false
 ) : ViewModel() {
 
-    private val soundEngine = TrucoSoundEngine()
+    private val soundEngine = TrucoSoundEngine(appContext)
     private val botMemoryStore = BotMemoryStore(appContext)
     private val economyStore = EconomyStore(appContext)
     private val billingGateway: BillingGateway = LocalCatalogBillingGateway()
@@ -262,6 +262,7 @@ class TrucoViewModel(
     private var messagesJob: Job? = null
     private var signalsJob: Job? = null
     private var botLoopJob: Job? = null
+    private var botGeneration: Long = 0L
     private var lastNotifiedKey: String = ""
     private var lastResolveKey: String = ""
     private var lastTimeoutKey: String = ""
@@ -338,6 +339,15 @@ class TrucoViewModel(
         viewModelScope.launch {
             settingsStore.setSoundEnabled(enabled)
             if (enabled) soundEngine.play(TrucoSoundEffect.REACTION_POP)
+        }
+    }
+
+    fun testSound() {
+        val hasVolume = soundEngine.playTestSequence()
+        if (!hasVolume) {
+            showToast("El volumen multimedia está en 0. Súbelo para escuchar los efectos.")
+        } else {
+            showToast("Reproduciendo prueba de sonido (carta, piedra y canto)...")
         }
     }
     fun toggleSound() {
@@ -695,10 +705,21 @@ class TrucoViewModel(
 
     private fun nextSeat(seat: Int, playerCount: Int): Int = (seat + 1) % playerCount
 
+    private fun cancelBotLoop(): Long {
+        botLoopJob?.cancel()
+        botLoopJob = null
+        botGeneration += 1L
+        return botGeneration
+    }
+
     fun setBotPlayerCount(count: Int) {
         val target = if (count == 4) 4 else 2
         if (_botGame.value.playerCount == target && _botGame.value.hands.isNotEmpty()) return
-        startNewBotMatch(target)
+        startNewBotMatch(
+            playerCount = target,
+            targetScore = _botGame.value.targetScore,
+            withFlor = _botGame.value.withFlor
+        )
     }
 
     private fun showSeatBubble(seat: Int, text: String, isSignal: Boolean = false, durationMs: Long = 3800L) {
@@ -783,7 +804,7 @@ class TrucoViewModel(
         targetScore: Int = settings.value.defaultTargetScore,
         withFlor: Boolean = settings.value.withFlor
     ) {
-        botLoopJob?.cancel()
+        cancelBotLoop()
         val count = if (playerCount == 4) 4 else 2
         val (hands, vira) = TrucoEngine.deal(count)
         val modeLabel = if (count == 4) "Parejas (2 vs 2)" else "Solo (1 vs 1)"
@@ -822,7 +843,7 @@ class TrucoViewModel(
             startNewBotMatch(cur.playerCount)
             return
         }
-        botLoopJob?.cancel()
+        cancelBotLoop()
         val count = cur.playerCount
         val (hands, vira) = TrucoEngine.deal(count)
         val nextManoSeat = nextSeat(cur.manoSeat, count)
@@ -902,16 +923,17 @@ class TrucoViewModel(
             log = listOf("Tú jugaste ${card.displayName}") + cur.log.take(12)
         )
 
-        botLoopJob?.cancel()
+        val gen = cancelBotLoop()
         val expectedHand = cur.handNumber
         botLoopJob = viewModelScope.launch {
-            delay(500L)
+            delay(480L)
+            if (gen != botGeneration) return@launch
             val now = _botGame.value
             if (now.handNumber != expectedHand || now.playerCount != count || now.handFinished) return@launch
             if (trickComplete) {
                 resolveBotTrick()
             } else {
-                runBotTurnLoop(expectedHand, count)
+                runBotTurnLoop(expectedHand, count, gen)
             }
         }
     }
@@ -937,14 +959,16 @@ class TrucoViewModel(
         }
         showSeatBubble(0, label, isSignal = false, durationMs = 2600L)
 
-        viewModelScope.launch {
+        val gen = cancelBotLoop()
+        botLoopJob = viewModelScope.launch {
             economyStore.advanceMission("call_chants", 1)
             val memory = botMemory.value
             if (isEnvidoFamily) {
                 val envPts = TrucoEngine.evaluateEnvido(cur.userHand, cur.vira).points
                 botMemoryStore.recordUserEnvidoCall(wasBluff = envPts < 25)
             }
-            delay(650L)
+            delay(620L)
+            if (gen != botGeneration) return@launch
             val state = _botGame.value
             if (state.handNumber != expectedHand || state.playerCount != expectedCount || state.handFinished) return@launch
             val teamASeats = if (state.playerCount == 4) listOf(0, 2) else listOf(0)
@@ -984,6 +1008,7 @@ class TrucoViewModel(
                         else "¡Flor ganada! (+$pts piedras, anula el envido)"
                         applyBotPoints("A", pts, ScoreCategory.FLOR, labelFlor, florDone = true)
                     }
+                    if (_botGame.value.turnSeat != 0 && !_botGame.value.handFinished) scheduleBotTurns()
                 }
                 "envido", "envido_doble", "falta_envido" -> {
                     val bestTeamAEnv = teamASeats
@@ -1010,6 +1035,7 @@ class TrucoViewModel(
                             florDone = true,
                             envidoDone = true
                         )
+                        if (_botGame.value.turnSeat != 0 && !_botGame.value.handFinished) scheduleBotTurns()
                         return@launch
                     }
 
@@ -1029,6 +1055,7 @@ class TrucoViewModel(
                             showSeatBubble(speakerSeat, BotBrain.pickPhrase(BotPhraseEvent.NO_WANT), isSignal = false)
                             soundEngine.play(TrucoSoundEffect.CHANT_NO_WANT)
                             applyBotPoints("A", declinePts, ScoreCategory.ENVIDO, "$oppLabel dijeron: No quiero el envido (+$declinePts)", envidoDone = true)
+                            if (_botGame.value.turnSeat != 0 && !_botGame.value.handFinished) scheduleBotTurns()
                         }
                         BotChantDecision.Accept -> {
                             val pts = TrucoEngine.envidoAcceptPoints(callKey, state.scoreA, state.scoreB, state.targetScore)
@@ -1049,6 +1076,7 @@ class TrucoViewModel(
                                 else "$oppLabel ganaron el envido (+$pts): $rivalPts vs $ourPts",
                                 envidoDone = true
                             )
+                            if (_botGame.value.turnSeat != 0 && !_botGame.value.handFinished) scheduleBotTurns()
                         }
                         is BotChantDecision.Raise -> {
                             showSeatBubble(
@@ -1094,9 +1122,11 @@ class TrucoViewModel(
                                 it.copy(
                                     trucoLevel = newLvl,
                                     trucoOwner = "A",
+                                    isUserTurn = it.turnSeat == 0,
                                     log = listOf("$speakerName dijo: ¡Quiero! (${TrucoEngine.trucoCallLabel(newLvl)})") + it.log.take(12)
                                 )
                             }
+                            if (_botGame.value.turnSeat != 0 && !_botGame.value.handFinished) scheduleBotTurns()
                         }
                         BotChantDecision.Decline -> {
                             showSeatBubble(speakerSeat, BotBrain.pickPhrase(BotPhraseEvent.NO_WANT), isSignal = false)
@@ -1133,7 +1163,7 @@ class TrucoViewModel(
     fun userFoldBotHand() {
         val cur = _botGame.value
         if (cur.handFinished || cur.winnerTeam != null) return
-        botLoopJob?.cancel()
+        cancelBotLoop()
         val pts = TrucoEngine.trucoPoints(cur.trucoLevel, cur.targetScore)
         val oppLabel = if (cur.playerCount == 4) "Ellos" else "Bot Criollo"
         showSeatBubble(1, BotBrain.pickPhrase(BotPhraseEvent.USER_FOLD), isSignal = false)
@@ -1243,7 +1273,7 @@ class TrucoViewModel(
                 scheduleBotTurns()
             }
         } else {
-            botLoopJob?.cancel()
+            cancelBotLoop()
             val pts = TrucoEngine.trucoDeclinePoints(lvl)
             showSeatBubble(
                 callerSeat,
@@ -1296,18 +1326,19 @@ class TrucoViewModel(
     }
 
     private fun scheduleBotTurns() {
-        botLoopJob?.cancel()
+        val gen = cancelBotLoop()
         val cur = _botGame.value
         val expectedHand = cur.handNumber
         val expectedCount = cur.playerCount
         botLoopJob = viewModelScope.launch {
-            runBotTurnLoop(expectedHand, expectedCount)
+            runBotTurnLoop(expectedHand, expectedCount, gen)
         }
     }
 
-    private suspend fun runBotTurnLoop(expectedHand: Int, expectedCount: Int) {
+    private suspend fun runBotTurnLoop(expectedHand: Int, expectedCount: Int, gen: Long) {
         while (true) {
             delay(620L)
+            if (gen != botGeneration) return
             val cur = _botGame.value
             if (cur.handNumber != expectedHand || cur.playerCount != expectedCount) return
             if (cur.handFinished || cur.winnerTeam != null || cur.pendingCall.isNotBlank()) return
@@ -1410,6 +1441,7 @@ class TrucoViewModel(
 
             if (trickComplete) {
                 delay(650L)
+                if (gen != botGeneration) return
                 val after = _botGame.value
                 if (after.handNumber != expectedHand || after.playerCount != expectedCount || after.handFinished) return
                 resolveBotTrick()
@@ -1683,6 +1715,31 @@ class TrucoViewModel(
         }
     }
 
+    fun joinOnlineRoomByCode(rawCode: String, onJoined: (String) -> Unit) {
+        val repo = repository ?: run {
+            showToast("Inicia sesión con Google para entrar a una sala por código.")
+            return
+        }
+        val normalized = rawCode.trim().uppercase().replace(" ", "")
+        if (normalized.length < 4) {
+            showToast("Escribe un código válido (ej: TR1234).")
+            return
+        }
+        viewModelScope.launch {
+            repo.findWaitingRoomByCode(normalized)
+                .onSuccess { room ->
+                    if (room == null) {
+                        showToast("No se encontró ninguna sala esperando con código $normalized.")
+                    } else {
+                        joinOnlineRoom(room, onJoined)
+                    }
+                }
+                .onFailure {
+                    showToast(it.localizedMessage ?: "No se pudo buscar la sala.")
+                }
+        }
+    }
+
     fun openRoom(roomId: String) {
         val repo = repository ?: return
         if (_activeRoomId.value == roomId && roomJob?.isActive == true) return
@@ -1729,7 +1786,10 @@ class TrucoViewModel(
                                 lastResolveKey = rKey
                                 viewModelScope.launch {
                                     repo.resolvePendingShowdown(room)
-                                        .onFailure { Log.w(TAG, "Showdown resolve error", it) }
+                                        .onFailure {
+                                            lastResolveKey = ""
+                                            Log.w(TAG, "Showdown resolve error", it)
+                                        }
                                 }
                             }
                         }
@@ -1854,6 +1914,25 @@ class TrucoViewModel(
         }
     }
 
+    fun raiseOnlineChant(raiseKey: String, label: String) {
+        val repo = repository ?: return
+        val room = _activeRoom.value ?: return
+        viewModelScope.launch {
+            repo.raiseRoomChant(room, raiseKey, label)
+                .onFailure { showToast(it.localizedMessage ?: "Error al subir la apuesta.") }
+        }
+    }
+
+    fun retryOnlineShowdown() {
+        val repo = repository ?: return
+        val room = _activeRoom.value ?: return
+        lastResolveKey = ""
+        viewModelScope.launch {
+            repo.resolvePendingShowdown(room)
+                .onFailure { showToast("No se pudo comparar aún: ${it.localizedMessage ?: "Reintenta"}") }
+        }
+    }
+
     fun foldOnlineHand() {
         val repo = repository ?: return
         val room = _activeRoom.value ?: return
@@ -1923,7 +2002,9 @@ class TrucoViewModel(
     }
 
     override fun onCleared() {
+        cancelBotLoop()
         closeRoom()
+        soundEngine.release()
         super.onCleared()
     }
 

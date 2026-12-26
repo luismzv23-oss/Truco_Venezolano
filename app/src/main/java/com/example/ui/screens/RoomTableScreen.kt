@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -105,6 +106,8 @@ fun RoomTableScreen(
     onPlayCard: (String) -> Unit,
     onCallChant: (callKey: String, label: String) -> Unit,
     onRespondChant: (Boolean) -> Unit,
+    onRaiseChant: (raiseKey: String, label: String) -> Unit = { _, _ -> },
+    onRetryShowdown: () -> Unit = {},
     onFold: () -> Unit,
     onSendChat: (String, String) -> Unit,
     onSendQuickReaction: (String) -> Unit = {},
@@ -198,40 +201,22 @@ fun RoomTableScreen(
         val isMyTurn = room.status == "playing" && !room.handFinished && !isResolvingShowdown && room.turnUid == currentUserId
         val vira = SpanishCard.fromCode(room.viraCode)
 
-        // 30-second countdown timer (active play only)
+        // Monotonic 30-second countdown timer (immune to device/server clock skew)
         val durationSec = room.turnDurationSec.toInt().coerceIn(10, 60)
         val timerActive = room.status == "playing" && isFull && !room.handFinished && vira != null && !isResolvingShowdown
-        var remainingSec by remember(
-            room.handNumber,
-            room.trickNumber,
-            room.tableCards.size,
-            room.turnUid,
-            room.pendingCall,
-            room.handFinished,
-            room.turnStartedAt
-        ) { mutableIntStateOf(durationSec) }
+        val turnKey = "${room.handNumber}_${room.trickNumber}_${room.tableCards.size}_${room.turnUid}_${room.pendingCall}_${room.handFinished}"
+        var remainingSec by remember(turnKey) { mutableIntStateOf(durationSec) }
 
-        LaunchedEffect(
-            timerActive,
-            room.handNumber,
-            room.trickNumber,
-            room.tableCards.size,
-            room.turnUid,
-            room.pendingCall,
-            room.handFinished,
-            room.turnStartedAt,
-            currentUserId,
-            isHost
-        ) {
+        LaunchedEffect(timerActive, turnKey, currentUserId, isHost) {
             if (!timerActive) {
                 remainingSec = durationSec
                 return@LaunchedEffect
             }
-            val startMs = room.turnStartedAt?.toDate()?.time ?: System.currentTimeMillis()
+            val startMonoMs = SystemClock.elapsedRealtime()
             var firedSelf = false
             var firedHostGrace = false
             while (true) {
-                val elapsedSec = ((System.currentTimeMillis() - startMs) / 1000L).toInt().coerceAtLeast(0)
+                val elapsedSec = ((SystemClock.elapsedRealtime() - startMonoMs) / 1000L).toInt().coerceAtLeast(0)
                 val nextRem = (durationSec - elapsedSec).coerceAtLeast(0)
                 if (nextRem != remainingSec && nextRem in 1..5 && room.turnUid == currentUserId) {
                     onTimerTick()
@@ -245,34 +230,59 @@ fun RoomTableScreen(
                     firedHostGrace = true
                     onTurnTimeout(true)
                 }
-                delay(1000L)
+                delay(500L)
             }
         }
 
-        // Ephemeral private teammate signal bubble (4 seconds)
+        // Track showdown stall so host can manually retry if network dropped
+        var showRetryShowdown by remember(room.pendingCall, room.handNumber) { mutableStateOf(false) }
+        LaunchedEffect(isResolvingShowdown, room.pendingCall, room.handNumber) {
+            showRetryShowdown = false
+            if (isResolvingShowdown) {
+                delay(4000L)
+                showRetryShowdown = true
+            }
+        }
+
+        // Ephemeral private teammate signal bubble (ID-based, immune to clock skew)
         val latestSignal = teamSignals.firstOrNull()
-        var activeSignal by remember { mutableStateOf<TeamSignal?>(null) }
+        var initialSignalChecked by remember(room.id) { mutableStateOf(false) }
+        var lastSeenSignalId by remember(room.id) { mutableStateOf<String?>(null) }
+        var activeSignal by remember(room.id) { mutableStateOf<TeamSignal?>(null) }
         LaunchedEffect(latestSignal?.id) {
-            val sig = latestSignal ?: return@LaunchedEffect
-            val tsMs = sig.createdAt?.toDate()?.time
-            val isFresh = tsMs == null || (System.currentTimeMillis() - tsMs) <= 12_000L
-            if (!isFresh) return@LaunchedEffect
+            val sig = latestSignal ?: run {
+                initialSignalChecked = true
+                return@LaunchedEffect
+            }
+            if (!initialSignalChecked) {
+                initialSignalChecked = true
+                lastSeenSignalId = sig.id
+                return@LaunchedEffect
+            }
+            if (sig.id == lastSeenSignalId) return@LaunchedEffect
+            lastSeenSignalId = sig.id
             activeSignal = sig
-            delay(4000L)
+            delay(4200L)
             if (activeSignal?.id == sig.id) activeSignal = null
         }
 
-        // Ephemeral quick criollo reaction bubble (4 seconds)
-        var activeReaction by remember { mutableStateOf<Pair<String, String>?>(null) }
-        LaunchedEffect(room.quickReactionUid, room.quickReactionText, room.quickReactionAt?.seconds) {
+        // Ephemeral quick criollo reaction bubble (change-based, immune to clock skew)
+        val reactionKey = "${room.quickReactionUid}|${room.quickReactionText}|${room.quickReactionAt?.seconds ?: 0L}|${room.quickReactionAt?.nanoseconds ?: 0}"
+        var initialReactionSeen by remember(room.id) { mutableStateOf(false) }
+        var lastSeenReactionKey by remember(room.id) { mutableStateOf("") }
+        var activeReaction by remember(room.id) { mutableStateOf<Pair<String, String>?>(null) }
+        LaunchedEffect(reactionKey) {
             val rUid = room.quickReactionUid
             val rText = room.quickReactionText
-            if (rUid.isBlank() || rText.isBlank()) return@LaunchedEffect
-            val tsMs = room.quickReactionAt?.toDate()?.time
-            val isFresh = tsMs == null || (System.currentTimeMillis() - tsMs) <= 12_000L
-            if (!isFresh) return@LaunchedEffect
+            if (!initialReactionSeen) {
+                initialReactionSeen = true
+                lastSeenReactionKey = reactionKey
+                return@LaunchedEffect
+            }
+            if (rUid.isBlank() || rText.isBlank() || reactionKey == lastSeenReactionKey) return@LaunchedEffect
+            lastSeenReactionKey = reactionKey
             activeReaction = rUid to rText
-            delay(4000L)
+            delay(4200L)
             if (activeReaction?.first == rUid && activeReaction?.second == rText) {
                 activeReaction = null
             }
@@ -371,7 +381,7 @@ fun RoomTableScreen(
                             }
                         }
 
-                        // Resolving showdown indicator
+                        // Resolving showdown indicator (with retry if stalled)
                         if (isResolvingShowdown) {
                             item {
                                 Surface(
@@ -379,22 +389,34 @@ fun RoomTableScreen(
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Row(
+                                    Column(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        CircularProgressIndicator(
-                                            color = EmeraldDeep,
-                                            strokeWidth = 2.5.dp,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = "Comparando cartas...",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = EmeraldDeep,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            CircularProgressIndicator(
+                                                color = EmeraldDeep,
+                                                strokeWidth = 2.5.dp,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = "Comparando cartas...",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = EmeraldDeep,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        if (showRetryShowdown && isHost) {
+                                            OutlinedButton(
+                                                onClick = onRetryShowdown,
+                                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("retry_showdown_button")
+                                            ) {
+                                                Text("Reintentar comparación", color = EmeraldDeep, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -630,9 +652,17 @@ fun RoomTableScreen(
                             }
                         }
 
-                        // Pending Chant response
+                        // Pending Chant response (with counter-raise support)
                         if (room.pendingCall.isNotBlank() && !isResolvingShowdown && room.pendingFromTeam != myTeam && !room.handFinished) {
                             item {
+                                val raiseOption: Pair<String, String>? = when (room.pendingCall) {
+                                    "truco" -> "retruco" to "Retruco"
+                                    "retruco" -> "vale9" to "Vale 9"
+                                    "vale9" -> "partido" to "Vale Juego"
+                                    "envido" -> "envido_doble" to "Envido +4"
+                                    "envido_doble" -> "falta_envido" to "Falta Envido"
+                                    else -> null
+                                }
                                 Card(
                                     colors = CardDefaults.cardColors(containerColor = GoldBright),
                                     shape = RoundedCornerShape(16.dp),
@@ -655,6 +685,14 @@ fun RoomTableScreen(
                                                 onClick = { onRespondChant(false) },
                                                 modifier = Modifier.weight(1f).height(48.dp)
                                             ) { Text("No quiero", color = EmeraldDeep) }
+                                        }
+                                        if (raiseOption != null) {
+                                            FilledTonalButton(
+                                                onClick = { onRaiseChant(raiseOption.first, raiseOption.second) },
+                                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("online_raise_chant_button")
+                                            ) {
+                                                Text("Subir apuesta: ¡${raiseOption.second}!", fontWeight = FontWeight.Bold)
+                                            }
                                         }
                                     }
                                 }

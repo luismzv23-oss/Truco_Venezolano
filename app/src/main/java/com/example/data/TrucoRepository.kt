@@ -455,31 +455,80 @@ class TrucoRepository(
         }
     }
 
+    suspend fun findWaitingRoomByCode(rawCode: String): Result<MultiplayerRoom?> {
+        val code = rawCode.trim().uppercase(Locale.ROOT).replace(" ", "")
+        if (code.length < 4) return Result.success(null)
+        val path = "rooms"
+        return try {
+            requireUserId()
+            // Query status == waiting to satisfy firestore.rules list constraint
+            val snap = db.collection("rooms")
+                .whereEqualTo("status", "waiting")
+                .whereEqualTo("roomCode", code)
+                .limit(5)
+                .get()
+                .await()
+            val room = snap.toObjects(
+                MultiplayerRoom::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ).firstOrNull()
+            Result.success(room)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun joinRoom(room: MultiplayerRoom): Result<Unit> {
         val path = "rooms/${room.id}"
         return try {
             val uid = requireUserId()
-            if (uid in room.playerUids) return Result.success(Unit)
-            if (room.playerUids.size >= room.maxPlayers.toInt()) {
-                return Result.failure(IllegalStateException("La mesa ya está llena."))
-            }
             val userName = (auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "Jugador").take(40)
-            val newUids = room.playerUids + uid
-            val newNames = room.playerNames + userName
-            val nextTeam = if (newUids.size % 2 == 0) "B" else "A"
-            val newTeams = room.playerTeams + nextTeam
-            val isFull = newUids.size >= room.maxPlayers.toInt()
-            val updateMap = mapOf(
-                "playerUids" to newUids,
-                "playerNames" to newNames,
-                "playerTeams" to newTeams,
-                "status" to if (isFull) "playing" else "waiting",
-                "turnStartedAt" to FieldValue.serverTimestamp(),
-                "lastEvent" to "$userName entró a la mesa (${newUids.size}/${room.maxPlayers})",
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            db.collection("rooms").document(room.id).update(updateMap).await()
-            sendRoomMessageInternal(room.id, newUids, "$userName se unió a la partida", "system")
+            val roomRef = db.collection("rooms").document(room.id)
+            val joinedUids = db.runTransaction { tx ->
+                val snap = tx.get(roomRef)
+                if (!snap.exists()) throw IllegalStateException("La sala ya no existe.")
+                val status = snap.getString("status") ?: "waiting"
+                val maxP = (snap.getLong("maxPlayers") ?: 2L).toInt().coerceAtLeast(2)
+                val currentUids = (snap.get("playerUids") as? List<*>)
+                    ?.filterIsInstance<String>()
+                    .orEmpty()
+                val currentNames = (snap.get("playerNames") as? List<*>)
+                    ?.filterIsInstance<String>()
+                    .orEmpty()
+                val currentTeams = (snap.get("playerTeams") as? List<*>)
+                    ?.filterIsInstance<String>()
+                    .orEmpty()
+
+                if (uid in currentUids) return@runTransaction null
+                if (status != "waiting") throw IllegalStateException("Esta partida ya comenzó.")
+                if (currentUids.size >= maxP) throw IllegalStateException("La mesa ya está llena.")
+
+                val newUids = currentUids + uid
+                val newNames = currentNames + userName
+                val nextTeam = if (newUids.size % 2 == 0) "B" else "A"
+                val newTeams = currentTeams + nextTeam
+                val isFull = newUids.size >= maxP
+                tx.update(
+                    roomRef,
+                    mapOf(
+                        "playerUids" to newUids,
+                        "playerNames" to newNames,
+                        "playerTeams" to newTeams,
+                        "status" to if (isFull) "playing" else "waiting",
+                        "turnStartedAt" to FieldValue.serverTimestamp(),
+                        "lastEvent" to "$userName entró a la mesa (${newUids.size}/$maxP)",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                newUids
+            }.await()
+
+            if (joinedUids != null) {
+                sendRoomMessageInternal(room.id, joinedUids, "$userName se unió a la partida", "system")
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -498,9 +547,10 @@ class TrucoRepository(
                     IllegalStateException("Esperando a los ${room.maxPlayers} jugadores reales (${room.playerUids.size}/${room.maxPlayers}).")
                 )
             }
+            val n = room.playerUids.size.coerceAtLeast(1)
             val nextHandNumber = room.handNumber + 1L
-            val nextManoIdx = (room.handNumber.toInt()) % room.playerUids.size
-            val (hands, vira) = TrucoEngine.deal(room.playerUids.size)
+            val nextManoIdx = (room.handNumber.toInt() % n).coerceIn(0, n - 1)
+            val (hands, vira) = TrucoEngine.deal(n)
             val turnUid = room.playerUids[nextManoIdx]
 
             val batch = db.batch()
@@ -769,6 +819,59 @@ class TrucoRepository(
                 )
             ).await()
             sendRoomMessageInternal(room.id, room.playerUids, "¡$displayLabel!", "chant")
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun raiseRoomChant(room: MultiplayerRoom, raiseKey: String, displayLabel: String): Result<Unit> {
+        val path = "rooms/${room.id}"
+        return try {
+            val uid = requireUserId()
+            val pending = room.pendingCall
+            if (room.handFinished || pending.isBlank() || pending.startsWith("resolve_")) {
+                return Result.failure(IllegalStateException("No hay canto activo para subir."))
+            }
+            val myIdx = room.playerUids.indexOf(uid).coerceAtLeast(0)
+            val myTeam = room.playerTeams.getOrElse(myIdx) { "A" }
+            if (room.pendingFromTeam == myTeam) {
+                return Result.failure(IllegalStateException("Tu equipo ya cantó esta apuesta."))
+            }
+            val myName = room.playerNames.getOrElse(myIdx) { "Jugador" }
+            val rivalUid = room.pendingFromUid.takeIf { it.isNotBlank() }
+                ?: room.playerUids.firstOrNull { id ->
+                    val idx = room.playerUids.indexOf(id)
+                    room.playerTeams.getOrElse(idx) { "A" } != myTeam
+                } ?: room.turnUid
+            val returnTurn = room.pendingReturnTurnUid.ifBlank { room.turnUid }
+
+            val updates = mutableMapOf<String, Any>(
+                "pendingCall" to raiseKey,
+                "pendingFromTeam" to myTeam,
+                "pendingFromUid" to uid,
+                "pendingReturnTurnUid" to returnTurn,
+                "turnUid" to rivalUid,
+                "turnStartedAt" to FieldValue.serverTimestamp(),
+                "turnDurationSec" to 30L,
+                "lastEvent" to "$myName subió la apuesta: ¡$displayLabel!",
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            // When raising the Truco ladder, lock in the previous accepted tier owned by the rival team
+            if (pending in listOf("truco", "retruco", "vale9")) {
+                val prevLevel = when (pending) {
+                    "truco" -> 1L
+                    "retruco" -> 2L
+                    else -> 3L
+                }
+                updates["trucoLevel"] = prevLevel
+                updates["trucoCallerTeam"] = room.pendingFromTeam.ifBlank { "A" }
+            }
+            db.collection("rooms").document(room.id).update(updates).await()
+            sendRoomMessageInternal(room.id, room.playerUids, "$myName retruca: ¡$displayLabel!", "chant")
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

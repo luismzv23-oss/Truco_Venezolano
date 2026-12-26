@@ -72,6 +72,7 @@ fun SettingsScreen(
     onNotificationsChange: (Boolean) -> Unit,
     onHapticsChange: (Boolean) -> Unit,
     onSoundChange: (Boolean) -> Unit = {},
+    onTestSound: () -> Unit = {},
     onResetBotMemory: () -> Unit = {},
     goldBalance: Int = 120,
     passLevel: Int = 1,
@@ -313,6 +314,14 @@ fun SettingsScreen(
                                 onCheckedChange = onSoundChange,
                                 modifier = Modifier.testTag("sound_switch")
                             )
+                        }
+                        OutlinedButton(
+                            onClick = onTestSound,
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("test_sound_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Probar sonido")
                         }
                     }
                 }

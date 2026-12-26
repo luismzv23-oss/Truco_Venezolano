@@ -216,6 +216,14 @@ test("Multiplayer room lobby, join, gameplay, hands, and chat", async () => {
 
   // Waiting lobby query matches rules
   await assertSucceeds(bob.collection("rooms").where("status", "==", "waiting").get());
+  // Join-by-code query filtered by status == waiting matches rules
+  await assertSucceeds(
+    bob.collection("rooms")
+      .where("status", "==", "waiting")
+      .where("roomCode", "==", "TRU123")
+      .limit(5)
+      .get()
+  );
   // Unfiltered rooms query rejected
   await assertFails(bob.collection("rooms").get());
 
@@ -228,6 +236,23 @@ test("Multiplayer room lobby, join, gameplay, hands, and chat", async () => {
       status: "playing",
       lastEvent: "Ana entró a la sala",
       updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Online counter-raise (Retruco) update matches rules
+  await assertSucceeds(
+    alice.collection("rooms").doc("room_1").update({
+      trucoLevel: 1,
+      trucoCallerTeam: "B",
+      pendingCall: "retruco",
+      pendingFromTeam: "A",
+      pendingFromUid: ALICE_UID,
+      pendingReturnTurnUid: BOB_UID,
+      turnUid: BOB_UID,
+      turnStartedAt: new Date(Date.now() - 400),
+      turnDurationSec: 30,
+      lastEvent: "Carlos subió la apuesta: ¡Retruco!",
+      updatedAt: new Date(Date.now() - 400),
     })
   );
 

@@ -49,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -106,10 +107,12 @@ fun PlayScreen(
     soundEnabled: Boolean = true,
     goldBalance: Int = 120,
     hasStoreReward: Boolean = false,
+    botMemoryStyleLabel: String = "Equilibrado",
     tableSkin: TableSkinConfig = CosmeticCatalog.defaultTableSkin,
     equippedPhrases: List<String> = TrucoRulesCatalog.quickReactionChips,
     onOpenStore: () -> Unit = {},
     onToggleSound: () -> Unit = {},
+    onBotPlayerCountChange: (Int) -> Unit = {},
     onPlayCard: (SpanishCard) -> Unit,
     onCallChant: (String) -> Unit,
     onRespondBotCall: (Boolean) -> Unit,
@@ -122,6 +125,7 @@ fun PlayScreen(
     onSaveBotMatch: () -> Unit,
     onCreateRoom: (maxPlayers: Int, targetScore: Int, withFlor: Boolean) -> Unit,
     onJoinRoom: (MultiplayerRoom) -> Unit,
+    onJoinByCode: (String) -> Unit = {},
     onOpenRoom: (String) -> Unit,
     onRequestGoogleSignIn: () -> Unit,
     onOpenRules: () -> Unit,
@@ -237,14 +241,17 @@ fun PlayScreen(
                         currentUserId = currentUserId,
                         onCreateClick = { showCreateDialog = true },
                         onJoinRoom = onJoinRoom,
+                        onJoinByCode = onJoinByCode,
                         onOpenRoom = onOpenRoom
                     )
                 }
             } else {
                 BotTableContent(
                     state = botGame,
+                    botMemoryStyleLabel = botMemoryStyleLabel,
                     tableSkin = tableSkin,
                     equippedPhrases = equippedPhrases,
+                    onBotPlayerCountChange = onBotPlayerCountChange,
                     onPlayCard = onPlayCard,
                     onCallChant = onCallChant,
                     onRespondBotCall = onRespondBotCall,
@@ -327,8 +334,10 @@ private fun OnlineLobbyContent(
     currentUserId: String,
     onCreateClick: () -> Unit,
     onJoinRoom: (MultiplayerRoom) -> Unit,
+    onJoinByCode: (String) -> Unit,
     onOpenRoom: (String) -> Unit
 ) {
+    var joinCode by remember { mutableStateOf("") }
     val previewPainter = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_lobby_cards_1798222062219)
     } else null
@@ -381,6 +390,41 @@ private fun OnlineLobbyContent(
                             Spacer(Modifier.width(6.dp))
                             Text("Crear sala", fontWeight = FontWeight.Bold)
                         }
+                    }
+                }
+            }
+        }
+
+        // Join by WhatsApp / room code bar
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = joinCode,
+                        onValueChange = { joinCode = it.uppercase().take(10) },
+                        label = { Text("Código de mesa (ej: TR1234)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("join_code_input")
+                    )
+                    Button(
+                        onClick = {
+                            if (joinCode.isNotBlank()) {
+                                onJoinByCode(joinCode)
+                            }
+                        },
+                        enabled = joinCode.trim().length >= 4,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.height(52.dp).testTag("join_code_button")
+                    ) {
+                        Text("Entrar", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -539,8 +583,10 @@ private fun RoomListCard(
 @Composable
 private fun BotTableContent(
     state: BotGameState,
+    botMemoryStyleLabel: String,
     tableSkin: TableSkinConfig,
     equippedPhrases: List<String>,
+    onBotPlayerCountChange: (Int) -> Unit,
     onPlayCard: (SpanishCard) -> Unit,
     onCallChant: (String) -> Unit,
     onRespondBotCall: (Boolean) -> Unit,
@@ -577,6 +623,82 @@ private fun BotTableContent(
             verticalArrangement = Arrangement.spacedBy(sectionGap),
             contentPadding = PaddingValues(bottom = 8.dp)
         ) {
+            // Visible 1v1 vs 2v2 (Compa Criollo) switcher + live Bot Memory pill
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
+                        SegmentedButton(
+                            selected = !isPairs,
+                            onClick = { onBotPlayerCountChange(2) },
+                            shape = SegmentedButtonDefaults.itemShape(0, 2),
+                            modifier = Modifier.height(48.dp).testTag("bot_mode_1v1")
+                        ) {
+                            Text("1 vs 1", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        SegmentedButton(
+                            selected = isPairs,
+                            onClick = { onBotPlayerCountChange(4) },
+                            shape = SegmentedButtonDefaults.itemShape(1, 2),
+                            modifier = Modifier.height(48.dp).testTag("bot_mode_2v2")
+                        ) {
+                            Text("2 vs 2 (Compa)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "Te lee: $botMemoryStyleLabel",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            // Active Compa Criollo signal reminder chip in 2 vs 2
+            if (isPairs && state.lastCompaSignal != null) {
+                val sig = state.lastCompaSignal
+                item {
+                    Surface(
+                        color = GoldBright.copy(alpha = 0.22f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, GoldBright.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth().testTag("compa_signal_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Visibility,
+                                contentDescription = null,
+                                tint = EmeraldDeep,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Compa te marcó: ${sig.title} · ${sig.shortGesture}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldDeep,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
             // Compact Scoreboard strip
             item {
                 Card(

@@ -366,10 +366,12 @@ private fun AuthenticatedApp(
                                 soundEnabled = settings.soundEnabled,
                                 goldBalance = economy.gold,
                                 hasStoreReward = economy.hasClaimableReward,
+                                botMemoryStyleLabel = botMemory.styleLabel,
                                 tableSkin = economy.tableSkin,
                                 equippedPhrases = economy.equippedPhrases,
                                 onOpenStore = { navController.navigate(AppRoutes.STORE) },
                                 onToggleSound = trucoVm::toggleSound,
+                                onBotPlayerCountChange = trucoVm::setBotPlayerCount,
                                 onPlayCard = trucoVm::userPlayCard,
                                 onCallChant = trucoVm::userCallChant,
                                 onRespondBotCall = trucoVm::userRespondBotCall,
@@ -387,6 +389,11 @@ private fun AuthenticatedApp(
                                 },
                                 onJoinRoom = { room ->
                                     trucoVm.joinOnlineRoom(room) {
+                                        navController.navigate(AppRoutes.ROOM)
+                                    }
+                                },
+                                onJoinByCode = { code ->
+                                    trucoVm.joinOnlineRoomByCode(code) {
                                         navController.navigate(AppRoutes.ROOM)
                                     }
                                 },
@@ -425,6 +432,7 @@ private fun AuthenticatedApp(
                                 onNotificationsChange = trucoVm::setNotificationsEnabled,
                                 onHapticsChange = trucoVm::setHapticsEnabled,
                                 onSoundChange = trucoVm::setSoundEnabled,
+                                onTestSound = trucoVm::testSound,
                                 onResetBotMemory = trucoVm::resetBotMemory,
                                 goldBalance = economy.gold,
                                 passLevel = economy.passLevel,
@@ -479,6 +487,8 @@ private fun AuthenticatedApp(
                                 onPlayCard = trucoVm::playOnlineCard,
                                 onCallChant = trucoVm::sendOnlineChant,
                                 onRespondChant = trucoVm::respondOnlineChant,
+                                onRaiseChant = trucoVm::raiseOnlineChant,
+                                onRetryShowdown = trucoVm::retryOnlineShowdown,
                                 onFold = trucoVm::foldOnlineHand,
                                 onSendChat = trucoVm::sendChat,
                                 onSendQuickReaction = trucoVm::sendQuickReaction,

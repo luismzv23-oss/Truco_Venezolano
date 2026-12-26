@@ -75,19 +75,28 @@ fun shareRoomInvite(
     }
 
     if (preferWhatsApp) {
-        val waIntent = Intent(baseIntent).apply { setPackage("com.whatsapp") }
-        try {
-            context.startActivity(waIntent)
-            return
-        } catch (_: ActivityNotFoundException) {
-            // Fall through to standard share sheet
+        val candidates = listOf("com.whatsapp", "com.whatsapp.w4b")
+        for (pkg in candidates) {
+            val waIntent = Intent(baseIntent).apply {
+                setPackage(pkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val started = runCatching {
+                context.startActivity(waIntent)
+                true
+            }.getOrDefault(false)
+            if (started) return
         }
+        Toast.makeText(context, "WhatsApp no disponible. Abriendo menú de compartir…", Toast.LENGTH_SHORT).show()
     }
 
     try {
-        context.startActivity(Intent.createChooser(baseIntent, "Invitar a la mesa ${room.roomCode}"))
+        val chooser = Intent.createChooser(baseIntent, "Invitar a la mesa ${room.roomCode}").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, "No se encontró una app para compartir.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "No se encontró una app para compartir. Código: ${room.roomCode}", Toast.LENGTH_LONG).show()
     }
 }
 
