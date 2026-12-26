@@ -71,8 +71,10 @@ import com.example.ui.screens.PlayScreen
 import com.example.ui.screens.RoomTableScreen
 import com.example.ui.screens.RulesScreen
 import com.example.ui.screens.ScoreboardScreen
+import com.example.audio.TrucoSoundEffect
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StatsScreen
+import com.example.ui.screens.StoreScreen
 import com.example.ui.theme.TrucoCriolloTheme
 import com.example.viewmodel.TrucoViewModel
 import com.google.firebase.Firebase
@@ -89,6 +91,7 @@ object AppRoutes {
     const val SETTINGS = "settings"
     const val RULES = "rules"
     const val ROOM = "room"
+    const val STORE = "store"
 }
 
 private data class NavTab(
@@ -238,6 +241,8 @@ private fun AuthenticatedApp(
 
     val settings by trucoVm.settings.collectAsStateWithLifecycle()
     val botMemory by trucoVm.botMemory.collectAsStateWithLifecycle()
+    val economy by trucoVm.economy.collectAsStateWithLifecycle()
+    val isAdPreviewLoading by trucoVm.isAdPreviewLoading.collectAsStateWithLifecycle()
     val scoreboard by trucoVm.scoreboard.collectAsStateWithLifecycle()
     val botGame by trucoVm.botGame.collectAsStateWithLifecycle()
     val profileState by trucoVm.profileState.collectAsStateWithLifecycle()
@@ -359,6 +364,11 @@ private fun AuthenticatedApp(
                                 defaultTargetScore = settings.defaultTargetScore,
                                 defaultWithFlor = settings.withFlor,
                                 soundEnabled = settings.soundEnabled,
+                                goldBalance = economy.gold,
+                                hasStoreReward = economy.hasClaimableReward,
+                                tableSkin = economy.tableSkin,
+                                equippedPhrases = economy.equippedPhrases,
+                                onOpenStore = { navController.navigate(AppRoutes.STORE) },
                                 onToggleSound = trucoVm::toggleSound,
                                 onPlayCard = trucoVm::userPlayCard,
                                 onCallChant = trucoVm::userCallChant,
@@ -416,6 +426,10 @@ private fun AuthenticatedApp(
                                 onHapticsChange = trucoVm::setHapticsEnabled,
                                 onSoundChange = trucoVm::setSoundEnabled,
                                 onResetBotMemory = trucoVm::resetBotMemory,
+                                goldBalance = economy.gold,
+                                passLevel = economy.passLevel,
+                                hasStoreReward = economy.hasClaimableReward,
+                                onOpenStore = { navController.navigate(AppRoutes.STORE) },
                                 onOpenRules = { navController.navigate(AppRoutes.RULES) },
                                 onRequestGoogleSignIn = requestGoogleSignIn,
                                 onSignOut = {
@@ -431,6 +445,24 @@ private fun AuthenticatedApp(
                         composable(AppRoutes.RULES) {
                             RulesScreen(onBack = { navController.popBackStack() })
                         }
+                        composable(AppRoutes.STORE) {
+                            StoreScreen(
+                                economy = economy,
+                                billingCatalog = trucoVm.billingCatalog,
+                                isBillingSandbox = trucoVm.isBillingSandbox,
+                                isAdLoading = isAdPreviewLoading,
+                                onBuyOrEquip = trucoVm::buyOrEquipCosmetic,
+                                onSpinRoulette = trucoVm::spinRoulette,
+                                onClaimBonusChest = trucoVm::claimBonusGoldChest,
+                                onClaimStreak = trucoVm::claimDailyStreak,
+                                onClaimMission = trucoVm::claimMission,
+                                onClaimPassReward = trucoVm::claimPassReward,
+                                onPurchaseProduct = trucoVm::purchaseStoreProduct,
+                                onSectorTick = { trucoVm.playSound(TrucoSoundEffect.TIMER_TICK) },
+                                onWinSound = { trucoVm.playSound(TrucoSoundEffect.MATCH_WIN) },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
                         composable(AppRoutes.ROOM) {
                             RoomTableScreen(
                                 room = activeRoom,
@@ -439,8 +471,10 @@ private fun AuthenticatedApp(
                                 teamSignals = teamSignals,
                                 currentUserId = currentUserId,
                                 soundEnabled = settings.soundEnabled,
+                                tableSkin = economy.tableSkin,
+                                equippedPhrases = economy.equippedPhrases,
                                 onToggleSound = trucoVm::toggleSound,
-                                onTimerTick = { trucoVm.playSound(com.example.audio.TrucoSoundEffect.TIMER_TICK) },
+                                onTimerTick = { trucoVm.playSound(TrucoSoundEffect.TIMER_TICK) },
                                 onDealHand = trucoVm::dealOnlineHand,
                                 onPlayCard = trucoVm::playOnlineCard,
                                 onCallChant = trucoVm::sendOnlineChant,

@@ -26,7 +26,11 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -34,18 +38,24 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import com.example.data.AppSettings
 import com.example.data.BotProfileMemory
 import com.example.notifications.TurnNotifier
+import com.example.ui.theme.EmeraldDeep
+import com.example.ui.theme.GoldBright
 import com.example.ui.theme.ThemeMode
 
 @Composable
@@ -63,6 +73,10 @@ fun SettingsScreen(
     onHapticsChange: (Boolean) -> Unit,
     onSoundChange: (Boolean) -> Unit = {},
     onResetBotMemory: () -> Unit = {},
+    goldBalance: Int = 120,
+    passLevel: Int = 1,
+    hasStoreReward: Boolean = false,
+    onOpenStore: () -> Unit = {},
     onOpenRules: () -> Unit,
     onRequestGoogleSignIn: () -> Unit,
     onSignOut: () -> Unit,
@@ -339,6 +353,78 @@ fun SettingsScreen(
                             modifier = Modifier.height(48.dp).testTag("reset_bot_memory_button")
                         ) {
                             Text("Reiniciar memoria de bots")
+                        }
+                    }
+                }
+            }
+
+            // Tienda Criolla, Ruleta y Pase shortcut card
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = EmeraldDeep),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenStore() }
+                        .testTag("settings_store_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Storefront,
+                                contentDescription = null,
+                                tint = GoldBright,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Column {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        "Tienda Criolla y Pase",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                    if (hasStoreReward) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(GoldBright)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    "Paños, reversos, piedras, Ruleta de la Vira · Pase Nv. $passLevel",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFD6EDE3)
+                                )
+                            }
+                        }
+                        Surface(color = GoldBright, shape = RoundedCornerShape(999.dp)) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(Icons.Rounded.MonetizationOn, contentDescription = null, tint = EmeraldDeep, modifier = Modifier.size(16.dp))
+                                Text(
+                                    "$goldBalance",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = EmeraldDeep
+                                )
+                            }
                         }
                     }
                 }

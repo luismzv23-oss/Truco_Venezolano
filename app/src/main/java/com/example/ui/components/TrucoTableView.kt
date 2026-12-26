@@ -44,6 +44,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.SpanishCard
+import com.example.monetization.CosmeticCatalog
+import com.example.monetization.StonePalette
+import com.example.monetization.TableSkinConfig
 import com.example.ui.theme.CrimsonSuit
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldFelt
@@ -97,6 +100,7 @@ fun TrucoTableView(
     scoreB: Int = 0,
     targetScore: Int = 24,
     isCompact: Boolean = false,
+    tableSkin: TableSkinConfig = CosmeticCatalog.defaultTableSkin,
     modifier: Modifier = Modifier
 ) {
     val isFourPlayers = leftSeat != null && rightSeat != null
@@ -133,13 +137,19 @@ fun TrucoTableView(
             .clip(RoundedCornerShape(outerCorner))
             .background(
                 Brush.linearGradient(
-                    colors = listOf(WoodLight, WoodMid, WoodDark, WoodMid, WoodLight)
+                    colors = listOf(
+                        tableSkin.felt.woodLight,
+                        tableSkin.felt.woodMid,
+                        tableSkin.felt.woodDark,
+                        tableSkin.felt.woodMid,
+                        tableSkin.felt.woodLight
+                    )
                 )
             )
             .border(
                 width = 1.4.dp,
                 brush = Brush.linearGradient(
-                    listOf(GoldBright.copy(alpha = 0.65f), GoldBurnished.copy(alpha = 0.35f), GoldBright.copy(alpha = 0.55f))
+                    listOf(tableSkin.felt.rimGlow.copy(alpha = 0.65f), GoldBurnished.copy(alpha = 0.35f), tableSkin.felt.rimGlow.copy(alpha = 0.55f))
                 ),
                 shape = RoundedCornerShape(outerCorner)
             )
@@ -170,19 +180,23 @@ fun TrucoTableView(
             }
         }
 
-        // Inner emerald baize felt surface
+        // Inner baize felt surface (dynamically themed by equipped felt skin)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(innerCorner))
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(FeltCenter, EmeraldFelt, FeltOuter, Color(0xFF062C1E))
+                        colors = listOf(
+                            tableSkin.felt.feltCenter,
+                            tableSkin.felt.feltMid,
+                            tableSkin.felt.feltOuter
+                        )
                     )
                 )
                 .border(
                     width = 1.5.dp,
-                    color = GoldBright.copy(alpha = 0.45f),
+                    color = tableSkin.felt.rimGlow.copy(alpha = 0.45f),
                     shape = RoundedCornerShape(innerCorner)
                 )
         ) {
@@ -245,6 +259,7 @@ fun TrucoTableView(
                     score = rivalScore,
                     targetScore = targetScore,
                     isOurTeam = false,
+                    stonePalette = tableSkin.stones,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = if (isFourPlayers) 10.dp else 8.dp, end = if (isFourPlayers) 16.dp else 14.dp)
@@ -253,6 +268,7 @@ fun TrucoTableView(
                     score = ourScore,
                     targetScore = targetScore,
                     isOurTeam = true,
+                    stonePalette = tableSkin.stones,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(bottom = if (isFourPlayers) 10.dp else 8.dp, start = if (isFourPlayers) 16.dp else 14.dp)
@@ -277,6 +293,7 @@ fun TrucoTableView(
                     isAlly = topSeat.team == myTeam,
                     cardWidth = tableCardW,
                     backWidth = backW,
+                    cardBackStyleId = tableSkin.cardBackId,
                     isTop = true,
                     compact = isCompact,
                     showBackCards = true
@@ -295,6 +312,7 @@ fun TrucoTableView(
                             isAlly = leftSeat.team == myTeam,
                             cardWidth = tableCardW,
                             backWidth = backW,
+                            cardBackStyleId = tableSkin.cardBackId,
                             isLeft = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -304,6 +322,7 @@ fun TrucoTableView(
                             trickWinners = trickWinners,
                             statusText = statusText,
                             viraWidth = viraW,
+                            cardBackStyleId = tableSkin.cardBackId,
                             isFourPlayers = true,
                             modifier = Modifier.padding(horizontal = 3.dp)
                         )
@@ -313,6 +332,7 @@ fun TrucoTableView(
                             isAlly = rightSeat.team == myTeam,
                             cardWidth = tableCardW,
                             backWidth = backW,
+                            cardBackStyleId = tableSkin.cardBackId,
                             isLeft = false,
                             modifier = Modifier.weight(1f)
                         )
@@ -324,6 +344,7 @@ fun TrucoTableView(
                         trickWinners = trickWinners,
                         statusText = statusText,
                         viraWidth = viraW,
+                        cardBackStyleId = tableSkin.cardBackId,
                         isFourPlayers = false,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -338,6 +359,7 @@ fun TrucoTableView(
                     isAlly = true,
                     cardWidth = tableCardW,
                     backWidth = backW,
+                    cardBackStyleId = tableSkin.cardBackId,
                     isTop = false,
                     compact = isCompact,
                     showBackCards = false
@@ -354,6 +376,7 @@ private fun BoxlessHorizontalSeat(
     isAlly: Boolean,
     cardWidth: Dp,
     backWidth: Dp,
+    cardBackStyleId: String,
     isTop: Boolean,
     compact: Boolean,
     showBackCards: Boolean
@@ -382,6 +405,7 @@ private fun BoxlessHorizontalSeat(
                     FannedCardBacks(
                         count = seat.cardsRemaining,
                         cardWidth = backWidth,
+                        cardBackStyleId = cardBackStyleId,
                         fanDirection = FanDirection.DOWN
                     )
                 }
@@ -427,6 +451,7 @@ private fun BoxlessSideSeat(
     isAlly: Boolean,
     cardWidth: Dp,
     backWidth: Dp,
+    cardBackStyleId: String,
     isLeft: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -450,6 +475,7 @@ private fun BoxlessSideSeat(
             FannedCardBacks(
                 count = seat.cardsRemaining,
                 cardWidth = backWidth,
+                cardBackStyleId = cardBackStyleId,
                 fanDirection = if (isLeft) FanDirection.RIGHT else FanDirection.LEFT,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
@@ -476,6 +502,7 @@ private enum class FanDirection { DOWN, LEFT, RIGHT }
 private fun FannedCardBacks(
     count: Int,
     cardWidth: Dp,
+    cardBackStyleId: String,
     fanDirection: FanDirection,
     modifier: Modifier = Modifier
 ) {
@@ -507,6 +534,7 @@ private fun FannedCardBacks(
             val yOffset = if (safeCount == 3 && i == 1) (-arcDrop) else 0.dp
             CardBackView(
                 width = cardWidth,
+                styleId = cardBackStyleId,
                 modifier = Modifier
                     .offset(x = xSpacing * centered, y = yOffset)
                     .graphicsLayer {
@@ -619,6 +647,7 @@ private fun DeckWithViraCenter(
     trickWinners: List<String>,
     statusText: String,
     viraWidth: Dp,
+    cardBackStyleId: String,
     isFourPlayers: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -628,7 +657,7 @@ private fun DeckWithViraCenter(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            DeckAndViraStack(vira = vira, cardWidth = viraWidth)
+            DeckAndViraStack(vira = vira, cardWidth = viraWidth, cardBackStyleId = cardBackStyleId)
             if (trickWinners.isNotEmpty()) {
                 BazaDotsRow(trickWinners = trickWinners, myTeam = myTeam, compact = true)
             }
@@ -655,7 +684,7 @@ private fun DeckWithViraCenter(
             horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            DeckAndViraStack(vira = vira, cardWidth = viraWidth)
+            DeckAndViraStack(vira = vira, cardWidth = viraWidth, cardBackStyleId = cardBackStyleId)
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -688,7 +717,8 @@ private fun DeckWithViraCenter(
 @Composable
 private fun DeckAndViraStack(
     vira: SpanishCard?,
-    cardWidth: Dp
+    cardWidth: Dp,
+    cardBackStyleId: String
 ) {
     val cardHeight = cardWidth / 0.66f
     // Sideways La Vira peeking out from underneath the stacked deck
@@ -713,18 +743,21 @@ private fun DeckAndViraStack(
         Box(modifier = Modifier.align(Alignment.CenterStart)) {
             CardBackView(
                 width = cardWidth,
+                styleId = cardBackStyleId,
                 modifier = Modifier
                     .offset(x = 3.dp, y = 3.dp)
                     .graphicsLayer { rotationZ = -4f }
             )
             CardBackView(
                 width = cardWidth,
+                styleId = cardBackStyleId,
                 modifier = Modifier
                     .offset(x = 1.5.dp, y = 1.5.dp)
                     .graphicsLayer { rotationZ = -1.5f }
             )
             CardBackView(
                 width = cardWidth,
+                styleId = cardBackStyleId,
                 modifier = Modifier.graphicsLayer { rotationZ = 1f }
             )
         }
@@ -923,6 +956,7 @@ private fun TableStonesCluster(
     score: Int,
     targetScore: Int,
     isOurTeam: Boolean,
+    stonePalette: StonePalette,
     modifier: Modifier = Modifier
 ) {
     val isTwentyFour = targetScore >= 24
@@ -933,8 +967,8 @@ private fun TableStonesCluster(
         else -> score.coerceIn(0, targetScore.coerceAtLeast(1))
     }
     val totalSlots = if (isTwentyFour) 12 else targetScore.coerceIn(1, 12)
-    val litTop = if (inBuenas) StoneBuenaLit else StoneMalaLit
-    val litShade = if (inBuenas) StoneBuenaShade else StoneMalaShade
+    val litTop = if (inBuenas) stonePalette.buenaLit else stonePalette.malaLit
+    val litShade = if (inBuenas) stonePalette.buenaShade else stonePalette.malaShade
     val tag = when {
         inBuenas -> "B:$phaseCount"
         isTwentyFour -> "M:$phaseCount"

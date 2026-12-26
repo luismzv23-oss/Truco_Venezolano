@@ -78,6 +78,8 @@ import com.example.data.TeamSignal
 import com.example.domain.SpanishCard
 import com.example.domain.TrucoEngine
 import com.example.domain.TrucoRulesCatalog
+import com.example.monetization.CosmeticCatalog
+import com.example.monetization.TableSkinConfig
 import com.example.ui.components.SpanishCardView
 import com.example.ui.components.TableSeatData
 import com.example.ui.components.TrucoTableView
@@ -95,6 +97,8 @@ fun RoomTableScreen(
     teamSignals: List<TeamSignal> = emptyList(),
     currentUserId: String,
     soundEnabled: Boolean = true,
+    tableSkin: TableSkinConfig = CosmeticCatalog.defaultTableSkin,
+    equippedPhrases: List<String> = TrucoRulesCatalog.quickReactionChips,
     onToggleSound: () -> Unit = {},
     onTimerTick: () -> Unit = {},
     onDealHand: () -> Unit,
@@ -570,7 +574,8 @@ fun RoomTableScreen(
                                     scoreA = room.scoreA.toInt(),
                                     scoreB = room.scoreB.toInt(),
                                     targetScore = room.targetScore.toInt(),
-                                    isCompact = isCompact
+                                    isCompact = isCompact,
+                                    tableSkin = tableSkin
                                 )
                             }
                         }
@@ -820,7 +825,7 @@ fun RoomTableScreen(
                                             }
                                         }
                                     }
-                                    items(TrucoRulesCatalog.quickReactionChips) { phrase ->
+                                    items(equippedPhrases) { phrase ->
                                         Surface(
                                             onClick = { onSendQuickReaction(phrase) },
                                             color = MaterialTheme.colorScheme.surfaceContainerHigh,

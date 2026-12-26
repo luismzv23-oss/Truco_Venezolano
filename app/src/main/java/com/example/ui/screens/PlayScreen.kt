@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
@@ -81,6 +83,8 @@ import com.example.data.UiState
 import com.example.domain.SpanishCard
 import com.example.domain.TrucoEngine
 import com.example.domain.TrucoRulesCatalog
+import com.example.monetization.CosmeticCatalog
+import com.example.monetization.TableSkinConfig
 import com.example.ui.components.SpanishCardView
 import com.example.ui.components.TableSeatData
 import com.example.ui.components.TrucoTableView
@@ -100,6 +104,11 @@ fun PlayScreen(
     defaultTargetScore: Int,
     defaultWithFlor: Boolean,
     soundEnabled: Boolean = true,
+    goldBalance: Int = 120,
+    hasStoreReward: Boolean = false,
+    tableSkin: TableSkinConfig = CosmeticCatalog.defaultTableSkin,
+    equippedPhrases: List<String> = TrucoRulesCatalog.quickReactionChips,
+    onOpenStore: () -> Unit = {},
     onToggleSound: () -> Unit = {},
     onPlayCard: (SpanishCard) -> Unit,
     onCallChant: (String) -> Unit,
@@ -135,7 +144,47 @@ fun PlayScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Mesa de Juego", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Surface(
+                        onClick = onOpenStore,
+                        color = GoldBright,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(48.dp)
+                            .padding(vertical = 7.dp)
+                            .testTag("play_store_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MonetizationOn,
+                                contentDescription = "Abrir Tienda Criolla",
+                                tint = EmeraldDeep,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "$goldBalance",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = EmeraldDeep
+                            )
+                            if (hasStoreReward) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFB71C1C))
+                                )
+                            }
+                        }
+                    }
                     IconButton(
                         onClick = onToggleSound,
                         modifier = Modifier.testTag("play_mute_button")
@@ -194,6 +243,8 @@ fun PlayScreen(
             } else {
                 BotTableContent(
                     state = botGame,
+                    tableSkin = tableSkin,
+                    equippedPhrases = equippedPhrases,
                     onPlayCard = onPlayCard,
                     onCallChant = onCallChant,
                     onRespondBotCall = onRespondBotCall,
@@ -488,6 +539,8 @@ private fun RoomListCard(
 @Composable
 private fun BotTableContent(
     state: BotGameState,
+    tableSkin: TableSkinConfig,
+    equippedPhrases: List<String>,
     onPlayCard: (SpanishCard) -> Unit,
     onCallChant: (String) -> Unit,
     onRespondBotCall: (Boolean) -> Unit,
@@ -684,7 +737,8 @@ private fun BotTableContent(
                     scoreA = state.scoreA,
                     scoreB = state.scoreB,
                     targetScore = state.targetScore,
-                    isCompact = isCompact
+                    isCompact = isCompact,
+                    tableSkin = tableSkin
                 )
             }
 
@@ -957,7 +1011,7 @@ private fun BotTableContent(
                             }
                         }
                     }
-                    items(TrucoRulesCatalog.quickReactionChips) { phrase ->
+                    items(equippedPhrases) { phrase ->
                         Surface(
                             onClick = { onSendBotReaction(phrase) },
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,

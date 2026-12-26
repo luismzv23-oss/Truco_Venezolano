@@ -28,6 +28,19 @@ import com.example.domain.PieceType
 import com.example.domain.SpanishCard
 import com.example.domain.TrucoEngine
 import com.example.domain.TrucoRulesCatalog
+import com.example.monetization.AdRewardOutcome
+import com.example.monetization.BillingGateway
+import com.example.monetization.CosmeticCatalog
+import com.example.monetization.CosmeticItem
+import com.example.monetization.EconomyState
+import com.example.monetization.EconomyStore
+import com.example.monetization.LocalCatalogBillingGateway
+import com.example.monetization.LocalPreviewRewardedAdGateway
+import com.example.monetization.PurchaseOutcome
+import com.example.monetization.RewardedAdGateway
+import com.example.monetization.RewardedAdPlacement
+import com.example.monetization.StoreProduct
+import com.example.monetization.WheelSlice
 import com.example.notifications.TurnNotifier
 import com.example.ui.theme.ThemeMode
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -156,6 +169,9 @@ class TrucoViewModel(
 
     private val soundEngine = TrucoSoundEngine()
     private val botMemoryStore = BotMemoryStore(appContext)
+    private val economyStore = EconomyStore(appContext)
+    private val billingGateway: BillingGateway = LocalCatalogBillingGateway()
+    private val rewardedAdGateway: RewardedAdGateway = LocalPreviewRewardedAdGateway()
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
@@ -165,6 +181,15 @@ class TrucoViewModel(
 
     val botMemory: StateFlow<BotProfileMemory> = botMemoryStore.memoryFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), BotProfileMemory())
+
+    val economy: StateFlow<EconomyState> = economyStore.stateFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), EconomyState())
+
+    val billingCatalog: List<StoreProduct> = billingGateway.catalog
+    val isBillingSandbox: Boolean = billingGateway.isSandboxCatalog
+
+    private val _isAdPreviewLoading = MutableStateFlow(false)
+    val isAdPreviewLoading: StateFlow<Boolean> = _isAdPreviewLoading.asStateFlow()
 
     val profileState: StateFlow<UiState<UserProfile?>> = (
         if (isGuest || repository == null) guestStore.profile
@@ -328,6 +353,155 @@ class TrucoViewModel(
         }
     }
 
+    // --- Tienda Criolla, Ruleta de la Vira, Misiones & Pase ---
+    fun buyOrEquipCosmetic(item: CosmeticItem) {
+        viewModelScope.launch {
+            val current = economy.value
+            if (item.id in current.unlockedIds) {
+                economyStore.equipCosmetic(item)
+                soundEngine.play(TrucoSoundEffect.STONE_SCORE)
+                showToast("Equipado: ${item.name}")
+                return@launch
+            }
+            if (item.priceGold <= 0) {
+                showToast("Se desbloquea en el Pase Criollo.")
+                return@launch
+            }
+            val bought = economyStore.purchaseCosmetic(item)
+            if (bought) {
+                soundEngine.play(TrucoSoundEffect.CHANT_WANT)
+                showToast("¡${item.name} desbloqueado y equipado!")
+            } else {
+                showToast("Necesitas ${item.priceGold} Oro Criollo para desbloquear ${item.name}.")
+            }
+        }
+    }
+
+    fun spinRoulette(useExtraAd: Boolean, onResult: (Int, WheelSlice) -> Unit) {
+        if (_isAdPreviewLoading.value) return
+        val eco = economy.value
+        val hasFree = eco.hasFreeSpinToday()
+        if (!useExtraAd && !hasFree) {
+            showToast("Ya usaste tu giro gratis de hoy. Puedes obtener un giro extra.")
+            return
+        }
+        if (useExtraAd && eco.extraSpinsRemainingToday() <= 0) {
+            showToast("Ya usaste todos los giros extra de hoy. ¡Vuelve mañana!")
+            return
+        }
+        viewModelScope.launch {
+            if (useExtraAd) {
+                _isAdPreviewLoading.value = true
+                val adResult = rewardedAdGateway.showRewardedAd(
+                    placement = RewardedAdPlacement.EXTRA_ROULETTE_SPIN,
+                    adsRemoved = eco.adsRemoved
+                )
+                _isAdPreviewLoading.value = false
+                if (adResult !is AdRewardOutcome.Earned) {
+                    showToast("Anuncio no disponible en este momento.")
+                    return@launch
+                }
+            }
+            val slices = CosmeticCatalog.wheelSlices
+            val idx = slices.indices.random()
+            val slice = slices[idx]
+            economyStore.recordSpinResult(slice, isFreeSpin = !useExtraAd)
+            onResult(idx, slice)
+        }
+    }
+
+    fun claimBonusGoldChest() {
+        if (_isAdPreviewLoading.value) return
+        val eco = economy.value
+        if (eco.bonusChestsRemainingToday() <= 0) {
+            showToast("Ya abriste los 3 cofres extra de hoy.")
+            return
+        }
+        viewModelScope.launch {
+            _isAdPreviewLoading.value = true
+            val adResult = rewardedAdGateway.showRewardedAd(
+                placement = RewardedAdPlacement.BONUS_GOLD_CHEST,
+                adsRemoved = eco.adsRemoved
+            )
+            _isAdPreviewLoading.value = false
+            if (adResult is AdRewardOutcome.Earned) {
+                val ok = economyStore.claimBonusChest(30)
+                if (ok) {
+                    soundEngine.play(TrucoSoundEffect.CHANT_WANT)
+                    val suffix = if (adResult.sandboxMode) " (vista previa local)" else ""
+                    showToast("¡+30 Oro Criollo del cofre!$suffix")
+                }
+            } else {
+                showToast("Anuncio no disponible por ahora.")
+            }
+        }
+    }
+
+    fun claimDailyStreak() {
+        viewModelScope.launch {
+            val earned = economyStore.claimDailyStreak()
+            if (earned != null) {
+                soundEngine.play(TrucoSoundEffect.MATCH_WIN)
+                showToast("¡Racha Criolla! +$earned Oro y +25 XP.")
+            } else {
+                showToast("Ya cobraste tu racha diaria de hoy.")
+            }
+        }
+    }
+
+    fun claimMission(missionId: String, doubleWithAd: Boolean) {
+        if (_isAdPreviewLoading.value) return
+        val eco = economy.value
+        viewModelScope.launch {
+            var sandboxAd = false
+            if (doubleWithAd) {
+                _isAdPreviewLoading.value = true
+                val adRes = rewardedAdGateway.showRewardedAd(
+                    placement = RewardedAdPlacement.DOUBLE_MISSION,
+                    adsRemoved = eco.adsRemoved
+                )
+                _isAdPreviewLoading.value = false
+                if (adRes !is AdRewardOutcome.Earned) {
+                    showToast("No se pudo duplicar la misión ahora.")
+                    return@launch
+                }
+                sandboxAd = adRes.sandboxMode
+            }
+            val result = economyStore.claimMission(missionId, doubledByAd = doubleWithAd)
+            if (result != null) {
+                soundEngine.play(TrucoSoundEffect.CHANT_WANT)
+                val tag = if (sandboxAd) " (vista previa local)" else ""
+                showToast("¡Misión cobrada! +${result.first} Oro y +${result.second} XP$tag")
+            }
+        }
+    }
+
+    fun claimPassReward(level: Int, premiumTrack: Boolean) {
+        viewModelScope.launch {
+            val ok = economyStore.claimPassReward(level, premiumTrack)
+            if (ok) {
+                soundEngine.play(TrucoSoundEffect.CHANT_WANT)
+                showToast("¡Recompensa de Nivel $level cobrada!")
+            } else {
+                showToast("Aún no tienes desbloqueada esta recompensa.")
+            }
+        }
+    }
+
+    fun purchaseStoreProduct(sku: String) {
+        viewModelScope.launch {
+            when (val outcome = billingGateway.purchase(sku)) {
+                is PurchaseOutcome.Unlocked -> {
+                    economyStore.applyStoreProduct(outcome.product)
+                    soundEngine.play(TrucoSoundEffect.MATCH_WIN)
+                    val modeNote = if (outcome.sandboxMode) " (modo catálogo local — sin cobro real)" else ""
+                    showToast("¡${outcome.product.title} activado!$modeNote")
+                }
+                is PurchaseOutcome.Error -> showToast(outcome.message)
+            }
+        }
+    }
+
     // --- Scoreboard (Anotador) ---
     fun updateScoreboardConfig(
         playerCount: Int,
@@ -370,7 +544,10 @@ class TrucoViewModel(
                 events = cur.events + event
             )
         }
-        if (points > 0) soundEngine.play(TrucoSoundEffect.STONE_SCORE)
+        if (points > 0) {
+            soundEngine.play(TrucoSoundEffect.STONE_SCORE)
+            viewModelScope.launch { economyStore.advanceMission("score_match", 1) }
+        }
     }
 
     fun addFaltaEnvido(team: String) {
@@ -564,6 +741,7 @@ class TrucoViewModel(
         soundEngine.play(TrucoSoundEffect.SIGNAL_WINK)
         viewModelScope.launch {
             botMemoryStore.recordUserSignal()
+            economyStore.advanceMission("send_signal", 1)
             delay(850L)
             val now = _botGame.value
             if (now.handNumber != cur.handNumber || now.handFinished) return@launch
@@ -583,6 +761,7 @@ class TrucoViewModel(
         soundEngine.play(TrucoSoundEffect.REACTION_POP)
         val expectedHand = cur.handNumber
         viewModelScope.launch {
+            economyStore.advanceMission("send_signal", 1)
             delay(900L)
             val now = _botGame.value
             if (now.handNumber != expectedHand) return@launch
@@ -759,6 +938,7 @@ class TrucoViewModel(
         showSeatBubble(0, label, isSignal = false, durationMs = 2600L)
 
         viewModelScope.launch {
+            economyStore.advanceMission("call_chants", 1)
             val memory = botMemory.value
             if (isEnvidoFamily) {
                 val envPts = TrucoEngine.evaluateEnvido(cur.userHand, cur.vira).points
@@ -1355,9 +1535,16 @@ class TrucoViewModel(
         if (finishHand || winner != null) {
             val wasTrucoCall = prev.userCalledTrucoThisHand
             val wasBluff = wasTrucoCall && prev.userBestPowerAtTrucoCall < 70
+            val wonHand = team == "A"
+            val matchWon = winner == "A"
+            val goldEarn = (if (wonHand) 15 else 8) + (if (matchWon) 35 else 0)
+            val xpEarn = (if (wonHand) 20 else 10) + (if (matchWon) 40 else 0)
             viewModelScope.launch {
                 botMemoryStore.recordHandCompleted()
                 if (wasTrucoCall) botMemoryStore.recordUserTrucoCall(wasBluff = wasBluff)
+                economyStore.addGoldAndXp(goldEarn, xpEarn)
+                economyStore.advanceMission("play_hands", 1)
+                if (wonHand) economyStore.advanceMission("win_hand", 1)
             }
         }
 
@@ -1468,6 +1655,7 @@ class TrucoViewModel(
         viewModelScope.launch {
             repo.createRoom(maxPlayers, targetScore, withFlor)
                 .onSuccess { roomId ->
+                    economyStore.advanceMission("online_play", 1)
                     openRoom(roomId)
                     onCreated(roomId)
                 }
@@ -1485,7 +1673,8 @@ class TrucoViewModel(
         viewModelScope.launch {
             repo.joinRoom(room)
                 .onSuccess {
-                    openRoom(room.id)
+                    economyStore.advanceMission("online_play", 1)
+                    openRoom(roomId = room.id)
                     onJoined(room.id)
                 }
                 .onFailure {
@@ -1629,6 +1818,10 @@ class TrucoViewModel(
         val room = _activeRoom.value ?: return
         viewModelScope.launch {
             repo.dealNewOnlineHand(room)
+                .onSuccess {
+                    economyStore.advanceMission("online_play", 1)
+                    economyStore.addGoldAndXp(10, 15)
+                }
                 .onFailure { showToast(it.localizedMessage ?: "No se pudo repartir.") }
         }
     }
@@ -1684,6 +1877,7 @@ class TrucoViewModel(
         val room = _activeRoom.value ?: return
         viewModelScope.launch {
             repo.sendQuickReaction(room, text)
+                .onSuccess { economyStore.advanceMission("send_signal", 1) }
                 .onFailure { showToast("No se pudo enviar la reacción.") }
         }
     }
@@ -1693,7 +1887,10 @@ class TrucoViewModel(
         val room = _activeRoom.value ?: return
         viewModelScope.launch {
             repo.sendTeamSignal(room, sena.code, sena.title, sena.shortGesture)
-                .onSuccess { showToast("Seña enviada a tu compañero: ${sena.title}") }
+                .onSuccess {
+                    economyStore.advanceMission("send_signal", 1)
+                    showToast("Seña enviada a tu compañero: ${sena.title}")
+                }
                 .onFailure { showToast(it.localizedMessage ?: "No se pudo enviar la seña.") }
         }
     }
