@@ -29,6 +29,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -59,6 +60,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.auth.AuthScreen
+import com.example.auth.findActivity
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOut
 import com.example.data.AppSettings
@@ -82,6 +84,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 
 object AppRoutes {
     const val SCOREBOARD = "scoreboard"
@@ -202,8 +205,11 @@ private fun AuthenticatedApp(
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(activity, context) { CredentialManager.create(activity ?: context) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    var isGoogleSignInInFlight by remember { mutableStateOf(false) }
 
     val trucoVm: TrucoViewModel = viewModel(
         key = currentUserId,
@@ -230,13 +236,30 @@ private fun AuthenticatedApp(
     )
 
     val requestGoogleSignIn: () -> Unit = {
-        onGoogleSignInClicked(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onAuthError = {},
-            scope = scope
-        )
+        if (!isGoogleSignInInFlight) {
+            isGoogleSignInInFlight = true
+            onGoogleSignInClicked(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {
+                    isGoogleSignInInFlight = false
+                    onAuthSuccess()
+                },
+                onAuthError = { msg ->
+                    isGoogleSignInInFlight = false
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            message = msg,
+                            duration = SnackbarDuration.Long
+                        )
+                    }
+                },
+                scope = scope,
+                onAuthCancelled = {
+                    isGoogleSignInInFlight = false
+                }
+            )
+        }
     }
 
     val settings by trucoVm.settings.collectAsStateWithLifecycle()
@@ -256,7 +279,6 @@ private fun AuthenticatedApp(
     val teamSignals by trucoVm.teamSignals.collectAsStateWithLifecycle()
     val toastMessage by trucoVm.toastMessage.collectAsStateWithLifecycle()
 
-    val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(toastMessage) {
         val msg = toastMessage
         if (!msg.isNullOrBlank()) {
