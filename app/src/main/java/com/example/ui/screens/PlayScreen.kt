@@ -107,12 +107,10 @@ fun PlayScreen(
     soundEnabled: Boolean = true,
     goldBalance: Int = 120,
     hasStoreReward: Boolean = false,
-    botMemoryStyleLabel: String = "Equilibrado",
     tableSkin: TableSkinConfig = CosmeticCatalog.defaultTableSkin,
     equippedPhrases: List<String> = TrucoRulesCatalog.quickReactionChips,
     onOpenStore: () -> Unit = {},
     onToggleSound: () -> Unit = {},
-    onBotPlayerCountChange: (Int) -> Unit = {},
     onPlayCard: (SpanishCard) -> Unit,
     onCallChant: (String) -> Unit,
     onRespondBotCall: (Boolean) -> Unit,
@@ -248,10 +246,8 @@ fun PlayScreen(
             } else {
                 BotTableContent(
                     state = botGame,
-                    botMemoryStyleLabel = botMemoryStyleLabel,
                     tableSkin = tableSkin,
                     equippedPhrases = equippedPhrases,
-                    onBotPlayerCountChange = onBotPlayerCountChange,
                     onPlayCard = onPlayCard,
                     onCallChant = onCallChant,
                     onRespondBotCall = onRespondBotCall,
@@ -583,10 +579,8 @@ private fun RoomListCard(
 @Composable
 private fun BotTableContent(
     state: BotGameState,
-    botMemoryStyleLabel: String,
     tableSkin: TableSkinConfig,
     equippedPhrases: List<String>,
-    onBotPlayerCountChange: (Int) -> Unit,
     onPlayCard: (SpanishCard) -> Unit,
     onCallChant: (String) -> Unit,
     onRespondBotCall: (Boolean) -> Unit,
@@ -623,82 +617,6 @@ private fun BotTableContent(
             verticalArrangement = Arrangement.spacedBy(sectionGap),
             contentPadding = PaddingValues(bottom = 8.dp)
         ) {
-            // Visible 1v1 vs 2v2 (Compa Criollo) switcher + live Bot Memory pill
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
-                        SegmentedButton(
-                            selected = !isPairs,
-                            onClick = { onBotPlayerCountChange(2) },
-                            shape = SegmentedButtonDefaults.itemShape(0, 2),
-                            modifier = Modifier.height(48.dp).testTag("bot_mode_1v1")
-                        ) {
-                            Text("1 vs 1", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        SegmentedButton(
-                            selected = isPairs,
-                            onClick = { onBotPlayerCountChange(4) },
-                            shape = SegmentedButtonDefaults.itemShape(1, 2),
-                            modifier = Modifier.height(48.dp).testTag("bot_mode_2v2")
-                        ) {
-                            Text("2 vs 2 (Compa)", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Text(
-                            text = "Te lee: $botMemoryStyleLabel",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-            }
-
-            // Active Compa Criollo signal reminder chip in 2 vs 2
-            if (isPairs && state.lastCompaSignal != null) {
-                val sig = state.lastCompaSignal
-                item {
-                    Surface(
-                        color = GoldBright.copy(alpha = 0.22f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, GoldBright.copy(alpha = 0.7f)),
-                        modifier = Modifier.fillMaxWidth().testTag("compa_signal_banner")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Visibility,
-                                contentDescription = null,
-                                tint = EmeraldDeep,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Compa te marcó: ${sig.title} · ${sig.shortGesture}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = EmeraldDeep,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-
             // Compact Scoreboard strip
             item {
                 Card(
