@@ -347,7 +347,7 @@ class TrucoViewModel(
         if (!hasVolume) {
             showToast("El volumen multimedia está en 0. Súbelo para escuchar los efectos.")
         } else {
-            showToast("Reproduciendo prueba de sonido (carta, piedra y canto)...")
+            showToast("Reproduciendo prueba de cartas (reparto, golpe en paño y mesa)...")
         }
     }
     fun toggleSound() {

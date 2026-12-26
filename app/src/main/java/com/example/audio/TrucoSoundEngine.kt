@@ -18,6 +18,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
@@ -40,10 +41,9 @@ enum class TrucoSoundEffect {
 }
 
 /**
- * Motor de audio sintetizado de baja latencia basado en SoundPool + archivos WAV locales (PCM 16-bit mono 22.05 kHz).
- * - Sin archivos externos ni permisos adicionales.
- * - Pre-carga garantizada con cola de reproducción pendiente si el efecto aún está terminando de cargar.
- * - Detección de volumen multimedia en 0 para avisar al usuario en pruebas de sonido.
+ * Motor de audio de cartas físicas sobre paño y madera (SoundPool + WAV locales PCM 16-bit 44.1 kHz).
+ * Todos los efectos se construyen con acústica de cartulina, fricción sobre paño, barajado riffle,
+ * golpes de mesa y chasquido de piedras — sin tonos electrónicos ni pitidos.
  */
 class TrucoSoundEngine(context: Context) {
 
@@ -51,7 +51,7 @@ class TrucoSoundEngine(context: Context) {
     var enabled: Boolean = true
 
     private val appContext = context.applicationContext
-    private val sampleRate = 22050
+    private val sampleRate = 44100
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val released = AtomicBoolean(false)
 
@@ -80,7 +80,7 @@ class TrucoSoundEngine(context: Context) {
                         loadedEffects.add(effect)
                         val queuedAt = pendingPlays.remove(effect)
                         if (queuedAt != null && enabled && System.currentTimeMillis() - queuedAt < 1800L) {
-                            runCatching { pool.play(sampleId, 0.92f, 0.92f, 1, 0, 1.0f) }
+                            runCatching { pool.play(sampleId, 0.96f, 0.96f, 1, 0, 1.0f) }
                         }
                     } else {
                         Log.w(TAG, "SoundPool failed to load $effect (status=$status)")
@@ -100,13 +100,18 @@ class TrucoSoundEngine(context: Context) {
         scope.launch {
             if (released.get()) return@launch
             val dir = File(appContext.cacheDir, SFX_CACHE_DIR).apply { mkdirs() }
+            // Clean old versions so only crisp card WAV files remain in cache
+            dir.listFiles()?.forEach { f ->
+                if (!f.name.endsWith(WAV_VERSION_SUFFIX)) {
+                    runCatching { f.delete() }
+                }
+            }
             for (effect in TrucoSoundEffect.entries) {
                 if (released.get()) return@launch
                 runCatching {
-                    val wavFile = File(dir, "${effect.name.lowercase()}_v2.wav")
+                    val wavFile = File(dir, "${effect.name.lowercase()}$WAV_VERSION_SUFFIX")
                     if (!wavFile.exists() || wavFile.length() <= WAV_HEADER_SIZE) {
-                        val pcm = synthesize(effect)
-                        writeWavFile(wavFile, pcm, sampleRate)
+                        writeWavFile(wavFile, normalize(synthesize(effect), targetPeak = 0.92), sampleRate)
                     }
                     val id = pool.load(wavFile.absolutePath, 1)
                     if (id > 0) {
@@ -125,7 +130,7 @@ class TrucoSoundEngine(context: Context) {
         return runCatching { mgr.getStreamVolume(AudioManager.STREAM_MUSIC) <= 0 }.getOrDefault(false)
     }
 
-    fun play(effect: TrucoSoundEffect, volume: Float = 0.92f) {
+    fun play(effect: TrucoSoundEffect, volume: Float = 0.96f) {
         if (!enabled || released.get()) return
         val pool = soundPool ?: return
         val safeVol = volume.coerceIn(0.05f, 1.0f)
@@ -134,15 +139,14 @@ class TrucoSoundEngine(context: Context) {
             runCatching { pool.play(id, safeVol, safeVol, 1, 0, 1.0f) }
         } else {
             pendingPlays[effect] = System.currentTimeMillis()
-            // In case preload wasn't finished for this effect yet, ensure cache generation continues
             if (id == null) {
                 scope.launch {
                     if (released.get() || soundIds.containsKey(effect)) return@launch
                     val dir = File(appContext.cacheDir, SFX_CACHE_DIR).apply { mkdirs() }
-                    val wavFile = File(dir, "${effect.name.lowercase()}_v2.wav")
+                    val wavFile = File(dir, "${effect.name.lowercase()}$WAV_VERSION_SUFFIX")
                     runCatching {
                         if (!wavFile.exists() || wavFile.length() <= WAV_HEADER_SIZE) {
-                            writeWavFile(wavFile, synthesize(effect), sampleRate)
+                            writeWavFile(wavFile, normalize(synthesize(effect), targetPeak = 0.92), sampleRate)
                         }
                         val loadedId = pool.load(wavFile.absolutePath, 1)
                         if (loadedId > 0) {
@@ -156,8 +160,7 @@ class TrucoSoundEngine(context: Context) {
     }
 
     /**
-     * Reproduce una secuencia corta de prueba (carta, piedra y canto).
-     * Retorna false si el volumen multimedia del dispositivo está en 0.
+     * Prueba acústica real de cartas: reparto rápido, golpe de carta en paño y toque de Truco en mesa.
      */
     fun playTestSequence(): Boolean {
         if (released.get()) return false
@@ -165,12 +168,12 @@ class TrucoSoundEngine(context: Context) {
         val prevEnabled = enabled
         enabled = true
         scope.launch {
+            play(TrucoSoundEffect.CARD_DEAL, 1.0f)
+            delay(460L)
             play(TrucoSoundEffect.CARD_PLAY, 1.0f)
-            delay(180L)
-            play(TrucoSoundEffect.STONE_SCORE, 1.0f)
-            delay(200L)
+            delay(240L)
             play(TrucoSoundEffect.CHANT_CALL, 1.0f)
-            delay(450L)
+            delay(500L)
             enabled = prevEnabled
         }
         return hasVolume
@@ -186,10 +189,317 @@ class TrucoSoundEngine(context: Context) {
         scope.cancel()
     }
 
+    private fun synthesize(effect: TrucoSoundEffect): DoubleArray = when (effect) {
+        // Golpe limpio de carta lanzada sobre el paño
+        TrucoSoundEffect.CARD_PLAY -> cardSnapOnFelt(seed = 101, intensity = 1.0, slideMs = 45.0, woodWeight = 0.55)
+
+        // Barajado/reparto rápido de cartas (ráfaga de cartulina + deslizamientos)
+        TrucoSoundEffect.CARD_DEAL -> mix(
+            0.000 to cardFlick(seed = 11, intensity = 0.72),
+            0.068 to cardFlick(seed = 22, intensity = 0.80),
+            0.132 to cardSlide(seed = 33, durationSec = 0.085, brightness = 0.65, gain = 0.58),
+            0.185 to cardFlick(seed = 44, intensity = 0.86),
+            0.255 to cardSnapOnFelt(seed = 55, intensity = 0.78, slideMs = 35.0, woodWeight = 0.30),
+            0.335 to cardSnapOnFelt(seed = 66, intensity = 0.92, slideMs = 40.0, woodWeight = 0.35)
+        )
+
+        // Recoger baza ganada: barrido sobre el paño + doble acomodo del mazo
+        TrucoSoundEffect.TRICK_WIN -> mix(
+            0.000 to cardSlide(seed = 71, durationSec = 0.145, brightness = 0.72, gain = 0.72),
+            0.105 to cardSlide(seed = 72, durationSec = 0.095, brightness = 0.58, gain = 0.65),
+            0.185 to deckTap(seed = 73, intensity = 0.85, resonanceHz = 210.0),
+            0.255 to deckTap(seed = 74, intensity = 0.95, resonanceHz = 240.0)
+        )
+
+        // Baza perdida: carta recogida suave boca abajo
+        TrucoSoundEffect.TRICK_LOSE -> mix(
+            0.000 to cardSlide(seed = 81, durationSec = 0.140, brightness = 0.38, gain = 0.60),
+            0.115 to cardSnapOnFelt(seed = 82, intensity = 0.55, slideMs = 28.0, woodWeight = 0.25)
+        )
+
+        // Parda: dos cartas golpeando plano sobre la mesa
+        TrucoSoundEffect.PARDA -> mix(
+            0.000 to cardSnapOnFelt(seed = 91, intensity = 0.76, slideMs = 22.0, woodWeight = 0.42),
+            0.095 to cardSnapOnFelt(seed = 92, intensity = 0.68, slideMs = 22.0, woodWeight = 0.36)
+        )
+
+        // Piedra anotada: chasquido seco de piedra/ficha sobre madera
+        TrucoSoundEffect.STONE_SCORE -> mix(
+            0.000 to stoneClick(seed = 121, pitchA = 1420.0, pitchB = 2280.0, gain = 0.95),
+            0.052 to stoneClick(seed = 122, pitchA = 1180.0, pitchB = 1940.0, gain = 0.62)
+        )
+
+        // Canto (Truco / Envido / Flor): doble golpe de carta en la mesa + chasquido firme
+        TrucoSoundEffect.CHANT_CALL -> mix(
+            0.000 to tableKnock(seed = 131, freqHz = 165.0, gain = 0.85),
+            0.105 to tableKnock(seed = 132, freqHz = 185.0, gain = 0.95),
+            0.112 to cardFlick(seed = 133, intensity = 0.80)
+        )
+
+        // ¡Quiero!: golpe seco firme de carta/puño sobre la mesa de madera
+        TrucoSoundEffect.CHANT_WANT -> mix(
+            0.000 to cardSnapOnFelt(seed = 141, intensity = 1.0, slideMs = 30.0, woodWeight = 0.85),
+            0.006 to tableKnock(seed = 142, freqHz = 145.0, gain = 1.0)
+        )
+
+        // No quiero / Al mazo: deslizamiento de las tres cartas al mazo
+        TrucoSoundEffect.CHANT_NO_WANT -> mix(
+            0.000 to cardSlide(seed = 151, durationSec = 0.175, brightness = 0.42, gain = 0.72),
+            0.080 to cardSlide(seed = 152, durationSec = 0.145, brightness = 0.34, gain = 0.65),
+            0.195 to deckTap(seed = 153, intensity = 0.60, resonanceHz = 165.0)
+        )
+
+        // Seña: toque sutil en la esquina de la carta
+        TrucoSoundEffect.SIGNAL_WINK -> mix(
+            0.000 to cardCornerTick(seed = 161, intensity = 0.78),
+            0.075 to cardCornerTick(seed = 162, intensity = 0.62)
+        )
+
+        // Reacción rápida: ligero chasquido de cartulina
+        TrucoSoundEffect.REACTION_POP -> cardFlick(seed = 171, intensity = 0.74)
+
+        // Tic del reloj: golpe seco del borde de una carta sobre madera
+        TrucoSoundEffect.TIMER_TICK -> cardCornerTick(seed = 181, intensity = 0.66)
+
+        // Victoria: barajado riffle de celebración + cascada limpia + golpe de cierre
+        TrucoSoundEffect.MATCH_WIN -> riffleFlourish(seed = 201)
+
+        // Derrota: recoger cartas despacio y dejar caer el mazo sobre el paño
+        TrucoSoundEffect.MATCH_LOSE -> mix(
+            0.000 to cardSlide(seed = 211, durationSec = 0.21, brightness = 0.35, gain = 0.65),
+            0.140 to cardSlide(seed = 212, durationSec = 0.18, brightness = 0.28, gain = 0.55),
+            0.290 to deckTap(seed = 213, intensity = 0.72, resonanceHz = 140.0)
+        )
+    }
+
+    /**
+     * Carta real lanzada sobre mesa con paño verde:
+     * 1) Fricción de cartulina en el aire (band-pass ~2.2 kHz)
+     * 2) Chasquido agudo de impacto (transient ~1.2–3.8 kHz, decay rápido)
+     * 3) Cuerpo grave del paño/madera (120–210 Hz, muy amortiguado)
+     */
+    private fun cardSnapOnFelt(seed: Int, intensity: Double, slideMs: Double, woodWeight: Double): DoubleArray {
+        val durationSec = 0.165
+        val count = (durationSec * sampleRate).toInt()
+        val out = DoubleArray(count)
+        val rng = Random(seed)
+
+        val slideLen = ((slideMs / 1000.0) * sampleRate).toInt().coerceAtLeast(1)
+        val impactIdx = (0.018 * sampleRate).toInt()
+
+        var lp1 = 0.0
+        var lp2 = 0.0
+        var prevRaw = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / sampleRate
+            val raw = rng.nextDouble() * 2.0 - 1.0
+            // Crisp high-passed paper texture
+            val hp = raw - prevRaw * 0.78
+            prevRaw = raw
+            // Mid-band cardboard body filter
+            lp1 += 0.24 * (raw - lp1)
+            lp2 += 0.08 * (raw - lp2)
+            val midBand = lp1 - lp2
+
+            // Air brush just before slap
+            val brushEnv = if (i < slideLen) {
+                val p = i.toDouble() / slideLen
+                sin(p * PI) * 0.30
+            } else 0.0
+
+            // Sharp slap transient when card hits the baize
+            val impactT = (i - impactIdx).toDouble() / sampleRate
+            val snapEnv = if (impactT >= 0.0) exp(-impactT * 140.0) * 0.95 else 0.0
+            val bodyEnv = if (impactT >= 0.0) exp(-impactT * 52.0) * 0.65 else 0.0
+            // Very damped wood/felt thump (decays in ~35 ms, no ringing sine!)
+            val thump = if (impactT >= 0.0) {
+                val f = 185.0 - (impactT * 1400.0).coerceAtMost(75.0)
+                sin(2.0 * PI * f * impactT) * exp(-impactT * 78.0) * woodWeight * 0.65
+            } else 0.0
+
+            out[i] = (hp * (brushEnv + snapEnv) + midBand * bodyEnv + thump) * intensity
+        }
+        return out
+    }
+
+    /**
+     * Chasquido seco y corto de una carta al salir del pulgar (flick).
+     */
+    private fun cardFlick(seed: Int, intensity: Double): DoubleArray {
+        val count = (0.068 * sampleRate).toInt()
+        val out = DoubleArray(count)
+        val rng = Random(seed)
+        var lp = 0.0
+        var prev = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / sampleRate
+            val raw = rng.nextDouble() * 2.0 - 1.0
+            val hp = raw - prev * 0.85
+            prev = raw
+            lp += 0.32 * (hp - lp)
+            val attack = (i / (sampleRate * 0.0022)).coerceAtMost(1.0)
+            val env = attack * exp(-t * 115.0)
+            val bodyClick = sin(2.0 * PI * (340.0 - t * 1800.0).coerceAtLeast(150.0) * t) * exp(-t * 140.0) * 0.28
+            out[i] = (lp * 1.15 + hp * 0.35 + bodyClick) * env * intensity
+        }
+        return out
+    }
+
+    /**
+     * Fricción de cartulina deslizándose sobre paño verde.
+     */
+    private fun cardSlide(seed: Int, durationSec: Double, brightness: Double, gain: Double): DoubleArray {
+        val count = (durationSec * sampleRate).toInt().coerceAtLeast(512)
+        val out = DoubleArray(count)
+        val rng = Random(seed)
+        val alphaHigh = (0.35 + brightness * 0.45).coerceIn(0.2, 0.88)
+        val alphaLow = (0.06 + brightness * 0.14).coerceIn(0.04, 0.28)
+        var lpFast = 0.0
+        var lpSlow = 0.0
+        for (i in 0 until count) {
+            val p = i.toDouble() / count
+            val raw = rng.nextDouble() * 2.0 - 1.0
+            lpFast += alphaHigh * (raw - lpFast)
+            lpSlow += alphaLow * (raw - lpSlow)
+            val textured = lpFast - lpSlow
+            // Asymmetric swell for natural swipe feel
+            val env = sin(p * PI) * (0.65 + 0.35 * sin(p * PI * 0.85))
+            // Subtle micro-flutter of card paper grain
+            val grain = 0.82 + 0.18 * sin(2.0 * PI * 42.0 * (i.toDouble() / sampleRate))
+            out[i] = textured * env * grain * gain
+        }
+        return out
+    }
+
+    /**
+     * Golpe corto del mazo o carta plana sobre madera/paño.
+     */
+    private fun deckTap(seed: Int, intensity: Double, resonanceHz: Double): DoubleArray {
+        val count = (0.095 * sampleRate).toInt()
+        val out = DoubleArray(count)
+        val rng = Random(seed)
+        var lp = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / sampleRate
+            val raw = rng.nextDouble() * 2.0 - 1.0
+            lp += 0.22 * (raw - lp)
+            val noiseEnv = exp(-t * 95.0)
+            val wood = sin(2.0 * PI * resonanceHz * t) * exp(-t * 68.0) * 0.55 +
+                sin(2.0 * PI * (resonanceHz * 1.9) * t) * exp(-t * 115.0) * 0.20
+            out[i] = (lp * noiseEnv * 0.85 + wood) * intensity
+        }
+        return out
+    }
+
+    /**
+     * Golpe de nudillo / canto en la mesa de madera (Truco / Envido / ¡Quiero!).
+     */
+    private fun tableKnock(seed: Int, freqHz: Double, gain: Double): DoubleArray {
+        val count = (0.12 * sampleRate).toInt()
+        val out = DoubleArray(count)
+        val rng = Random(seed)
+        var lp = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / sampleRate
+            val raw = rng.nextDouble() * 2.0 - 1.0
+            lp += 0.28 * (raw - lp)
+            val click = lp * exp(-t * 145.0) * 0.90
+            val woodBody = sin(2.0 * PI * freqHz * t) * exp(-t * 48.0) * 0.72 +
+                sin(2.0 * PI * (freqHz * 2.35) * t) * exp(-t * 92.0) * 0.24
+            out[i] = (click + woodBody) * gain
+        }
+        return out
+    }
+
+    /**
+     * Toque muy sutil en la esquina de la carta (seña privada o tic de reloj).
+     */
+    private fun cardCornerTick(seed: Int, intensity: Double): DoubleArray {
+        val count = (0.042 * sampleRate).toInt()
+        val out = DoubleArray(count)
+        val rng = Random(seed)
+        var prev = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / sampleRate
+            val raw = rng.nextDouble() * 2.0 - 1.0
+            val hp = raw - prev * 0.88
+            prev = raw
+            val env = exp(-t * 185.0)
+            val tap = sin(2.0 * PI * 760.0 * t) * exp(-t * 210.0) * 0.22
+            out[i] = (hp * env * 0.82 + tap) * intensity
+        }
+        return out
+    }
+
+    /**
+     * Chasquido seco de piedras/fichas criollas de madera/piedra (sin pitido sinusoidal).
+     */
+    private fun stoneClick(seed: Int, pitchA: Double, pitchB: Double, gain: Double): DoubleArray {
+        val count = (0.075 * sampleRate).toInt()
+        val out = DoubleArray(count)
+        val rng = Random(seed)
+        var prev = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / sampleRate
+            val raw = rng.nextDouble() * 2.0 - 1.0
+            val hp = raw - prev * 0.80
+            prev = raw
+            val transient = hp * exp(-t * 220.0) * 0.85
+            val clack = sin(2.0 * PI * pitchA * t) * exp(-t * 125.0) * 0.35 +
+                sin(2.0 * PI * pitchB * t) * exp(-t * 165.0) * 0.22
+            out[i] = (transient + clack) * gain
+        }
+        return out
+    }
+
+    /**
+     * Barajado riffle de celebración (cascada de 14 micro-chasquidos de cartulina + golpe final del mazo).
+     */
+    private fun riffleFlourish(seed: Int): DoubleArray {
+        val parts = mutableListOf<Pair<Double, DoubleArray>>()
+        val rng = Random(seed)
+        var offset = 0.0
+        for (i in 0 until 13) {
+            val gap = 0.018 + (i / 13.0) * 0.008 + rng.nextDouble(0.0, 0.006)
+            val vol = 0.45 + (i / 13.0) * 0.38
+            parts += offset to cardFlick(seed + i * 7, intensity = vol)
+            offset += gap
+        }
+        parts += (offset + 0.03) to cardSlide(seed + 111, durationSec = 0.14, brightness = 0.72, gain = 0.65)
+        parts += (offset + 0.13) to deckTap(seed + 112, intensity = 0.92, resonanceHz = 200.0)
+        parts += (offset + 0.20) to deckTap(seed + 113, intensity = 1.0, resonanceHz = 225.0)
+        return mix(*parts.toTypedArray())
+    }
+
+    private fun mix(vararg parts: Pair<Double, DoubleArray>): DoubleArray {
+        val totalLen = parts.maxOfOrNull { (it.first * sampleRate).toInt() + it.second.size } ?: 1024
+        val out = DoubleArray(totalLen)
+        for ((offsetSec, samples) in parts) {
+            val start = (offsetSec * sampleRate).toInt()
+            for (i in samples.indices) {
+                if (start + i >= totalLen) break
+                out[start + i] += samples[i]
+            }
+        }
+        return out
+    }
+
+    private fun normalize(samples: DoubleArray, targetPeak: Double): ShortArray {
+        var peak = 0.0
+        for (s in samples) {
+            val a = abs(s)
+            if (a > peak) peak = a
+        }
+        val gain = if (peak > 1e-4) (targetPeak / peak).coerceAtMost(3.5) else 1.0
+        return ShortArray(samples.size) { i ->
+            val v = (samples[i] * gain).coerceIn(-0.98, 0.98)
+            (v * Short.MAX_VALUE).toInt().toShort()
+        }
+    }
+
     private fun writeWavFile(file: File, pcm: ShortArray, sampleRateHz: Int) {
         val dataSize = pcm.size * 2
         val buffer = ByteBuffer.allocate(WAV_HEADER_SIZE + dataSize).order(ByteOrder.LITTLE_ENDIAN)
-        // RIFF header
         buffer.put('R'.code.toByte())
         buffer.put('I'.code.toByte())
         buffer.put('F'.code.toByte())
@@ -199,19 +509,17 @@ class TrucoSoundEngine(context: Context) {
         buffer.put('A'.code.toByte())
         buffer.put('V'.code.toByte())
         buffer.put('E'.code.toByte())
-        // fmt chunk
         buffer.put('f'.code.toByte())
         buffer.put('m'.code.toByte())
         buffer.put('t'.code.toByte())
         buffer.put(' '.code.toByte())
-        buffer.putInt(16) // Subchunk1Size for PCM
-        buffer.putShort(1) // AudioFormat = PCM
-        buffer.putShort(1) // NumChannels = Mono
+        buffer.putInt(16)
+        buffer.putShort(1)
+        buffer.putShort(1)
         buffer.putInt(sampleRateHz)
-        buffer.putInt(sampleRateHz * 2) // ByteRate
-        buffer.putShort(2) // BlockAlign
-        buffer.putShort(16) // BitsPerSample
-        // data chunk
+        buffer.putInt(sampleRateHz * 2)
+        buffer.putShort(2)
+        buffer.putShort(16)
         buffer.put('d'.code.toByte())
         buffer.put('a'.code.toByte())
         buffer.put('t'.code.toByte())
@@ -226,165 +534,10 @@ class TrucoSoundEngine(context: Context) {
         }
     }
 
-    private fun synthesize(effect: TrucoSoundEffect): ShortArray = when (effect) {
-        TrucoSoundEffect.CARD_PLAY -> cardSlap(0.11, gain = 0.85)
-        TrucoSoundEffect.CARD_DEAL -> mergeSequences(
-            listOf(
-                0.0 to cardSlap(0.06, gain = 0.55),
-                0.075 to cardSlap(0.06, gain = 0.65),
-                0.15 to cardSlap(0.07, gain = 0.78)
-            )
-        )
-        TrucoSoundEffect.TRICK_WIN -> toneSequence(
-            listOf(
-                0.0 to ToneSpec(587.3, 622.2, 0.12, 0.45),
-                0.095 to ToneSpec(880.0, 880.0, 0.18, 0.52)
-            )
-        )
-        TrucoSoundEffect.TRICK_LOSE -> toneSequence(
-            listOf(
-                0.0 to ToneSpec(360.0, 240.0, 0.20, 0.42)
-            )
-        )
-        TrucoSoundEffect.PARDA -> toneSequence(
-            listOf(
-                0.0 to ToneSpec(440.0, 420.0, 0.08, 0.36),
-                0.09 to ToneSpec(440.0, 420.0, 0.08, 0.32)
-            )
-        )
-        TrucoSoundEffect.STONE_SCORE -> stoneClack()
-        TrucoSoundEffect.CHANT_CALL -> toneSequence(
-            listOf(
-                0.0 to ToneSpec(440.0, 440.0, 0.09, 0.44),
-                0.075 to ToneSpec(554.4, 554.4, 0.10, 0.48),
-                0.15 to ToneSpec(659.3, 675.0, 0.20, 0.52)
-            )
-        )
-        TrucoSoundEffect.CHANT_WANT -> toneSequence(
-            listOf(
-                0.0 to ToneSpec(493.9, 587.3, 0.10, 0.50),
-                0.085 to ToneSpec(784.0, 784.0, 0.17, 0.54)
-            )
-        )
-        TrucoSoundEffect.CHANT_NO_WANT -> toneSequence(
-            listOf(
-                0.0 to ToneSpec(329.6, 220.0, 0.21, 0.45),
-                0.13 to ToneSpec(207.7, 174.6, 0.18, 0.36)
-            )
-        )
-        TrucoSoundEffect.SIGNAL_WINK -> toneSequence(
-            listOf(
-                0.0 to ToneSpec(1046.5, 1318.5, 0.09, 0.32),
-                0.07 to ToneSpec(1568.0, 1568.0, 0.09, 0.28)
-            )
-        )
-        TrucoSoundEffect.REACTION_POP -> toneSequence(
-            listOf(
-                0.0 to ToneSpec(520.0, 790.0, 0.095, 0.36)
-            )
-        )
-        TrucoSoundEffect.TIMER_TICK -> toneSequence(
-            listOf(
-                0.0 to ToneSpec(1020.0, 660.0, 0.065, 0.34)
-            )
-        )
-        TrucoSoundEffect.MATCH_WIN -> toneSequence(
-            listOf(
-                0.0 to ToneSpec(523.3, 523.3, 0.13, 0.42),
-                0.11 to ToneSpec(659.3, 659.3, 0.13, 0.46),
-                0.22 to ToneSpec(784.0, 784.0, 0.15, 0.48),
-                0.34 to ToneSpec(1046.5, 1046.5, 0.32, 0.54)
-            )
-        )
-        TrucoSoundEffect.MATCH_LOSE -> toneSequence(
-            listOf(
-                0.0 to ToneSpec(392.0, 392.0, 0.15, 0.38),
-                0.14 to ToneSpec(349.2, 349.2, 0.15, 0.36),
-                0.28 to ToneSpec(311.1, 261.6, 0.28, 0.38)
-            )
-        )
-    }
-
-    private data class ToneSpec(
-        val startFreq: Double,
-        val endFreq: Double,
-        val durationSec: Double,
-        val gain: Double
-    )
-
-    private fun cardSlap(durationSec: Double, gain: Double = 0.85): ShortArray {
-        val count = (durationSec * sampleRate).toInt().coerceAtLeast(1024)
-        val out = ShortArray(count)
-        val rng = Random(42)
-        var lastNoise = 0.0
-        for (i in 0 until count) {
-            val t = i.toDouble() / sampleRate
-            val env = exp(-t * 36.0)
-            val raw = (rng.nextDouble() * 2.0 - 1.0)
-            lastNoise = lastNoise * 0.52 + raw * 0.48
-            val thump = sin(2.0 * PI * (210.0 - t * 650.0).coerceAtLeast(85.0) * t) * exp(-t * 50.0) * 0.55
-            val sample = (lastNoise * 0.72 + thump) * env * gain
-            out[i] = toPcm16(sample)
-        }
-        return out
-    }
-
-    private fun stoneClack(): ShortArray {
-        val count = (0.12 * sampleRate).toInt()
-        val out = ShortArray(count)
-        for (i in 0 until count) {
-            val t = i.toDouble() / sampleRate
-            val env = exp(-t * 42.0)
-            val body = sin(2.0 * PI * 920.0 * t) * 0.48 +
-                sin(2.0 * PI * 1480.0 * t) * 0.30 +
-                sin(2.0 * PI * 420.0 * t) * 0.36
-            out[i] = toPcm16(body * env * 0.78)
-        }
-        return out
-    }
-
-    private fun toneSequence(specs: List<Pair<Double, ToneSpec>>): ShortArray {
-        val totalSec = specs.maxOfOrNull { it.first + it.second.durationSec } ?: 0.1
-        val count = (totalSec * sampleRate).toInt().coerceAtLeast(1024)
-        val mix = DoubleArray(count)
-        for ((offsetSec, spec) in specs) {
-            val startIdx = (offsetSec * sampleRate).toInt()
-            val noteCount = (spec.durationSec * sampleRate).toInt()
-            var phase = 0.0
-            for (j in 0 until noteCount) {
-                val idx = startIdx + j
-                if (idx >= count) break
-                val progress = j.toDouble() / noteCount.coerceAtLeast(1)
-                val freq = spec.startFreq + (spec.endFreq - spec.startFreq) * progress
-                phase += 2.0 * PI * freq / sampleRate
-                val attack = (j / (sampleRate * 0.008)).coerceAtMost(1.0)
-                val decay = exp(-progress * 3.4)
-                val wave = sin(phase) * 0.82 + sin(phase * 2.0) * 0.18
-                mix[idx] += wave * attack * decay * spec.gain
-            }
-        }
-        return ShortArray(count) { i -> toPcm16(mix[i]) }
-    }
-
-    private fun mergeSequences(parts: List<Pair<Double, ShortArray>>): ShortArray {
-        val totalLen = (parts.maxOfOrNull { (it.first * sampleRate).toInt() + it.second.size } ?: 1024).coerceAtLeast(1024)
-        val mix = DoubleArray(totalLen)
-        for ((offsetSec, samples) in parts) {
-            val start = (offsetSec * sampleRate).toInt()
-            for (i in samples.indices) {
-                if (start + i >= totalLen) break
-                mix[start + i] += samples[i] / 32767.0
-            }
-        }
-        return ShortArray(totalLen) { i -> toPcm16(mix[i]) }
-    }
-
-    private fun toPcm16(value: Double): Short =
-        (value.coerceIn(-0.98, 0.98) * Short.MAX_VALUE).toInt().toShort()
-
     companion object {
         private const val TAG = "TrucoSoundEngine"
         private const val SFX_CACHE_DIR = "truco_sfx"
         private const val WAV_HEADER_SIZE = 44
+        private const val WAV_VERSION_SUFFIX = "_v3_cards.wav"
     }
 }
