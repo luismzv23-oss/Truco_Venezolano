@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -85,15 +86,18 @@ fun StoreScreen(
     onClaimStreak: () -> Unit,
     onClaimMission: (missionId: String, doubleWithAd: Boolean) -> Unit,
     onClaimPassReward: (level: Int, premiumTrack: Boolean) -> Unit,
+    onClaimVipDailyBonus: () -> Unit = {},
     onPurchaseProduct: (sku: String) -> Unit,
     onSectorTick: () -> Unit,
     onWinSound: () -> Unit,
     onBack: () -> Unit,
+    initialTab: Int = 0,
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0=Tienda, 1=Ruleta, 2=Misiones, 3=Pase
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 4)) } // 0=Tienda, 1=VIP, 2=Ruleta, 3=Retos, 4=Pase
+    val vipBadge = economy.canClaimVipDailyBonus()
     val missionBadge = economy.canClaimStreakToday() || economy.dailyMissions.any { it.isComplete && !it.claimed }
     val passBadge = CosmeticCatalog.passLevels.any { r ->
         r.level <= economy.passLevel && (
@@ -141,8 +145,9 @@ fun StoreScreen(
 
         val tabs = listOf(
             "Tienda" to false,
+            "VIP" to vipBadge,
             "Ruleta" to economy.hasFreeSpinToday(),
-            "Misiones" to missionBadge,
+            "Retos" to missionBadge,
             "Pase" to passBadge
         )
         PrimaryTabRow(selectedTabIndex = selectedTab) {
@@ -154,13 +159,13 @@ fun StoreScreen(
                     text = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (showDot) {
                                 Box(
                                     modifier = Modifier
-                                        .size(7.dp)
+                                        .size(6.dp)
                                         .clip(CircleShape)
                                         .background(GoldBright)
                                 )
@@ -174,8 +179,22 @@ fun StoreScreen(
         Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Box(modifier = Modifier.fillMaxSize().widthIn(max = 720.dp)) {
                 when (selectedTab) {
-                    0 -> CosmeticsShopTabContent(economy = economy, onBuyOrEquip = onBuyOrEquip)
-                    1 -> RouletteTabContent(
+                    0 -> CosmeticsShopTabContent(
+                        economy = economy,
+                        billingCatalog = billingCatalog,
+                        isBillingSandbox = isBillingSandbox,
+                        onBuyOrEquip = onBuyOrEquip,
+                        onPurchaseProduct = onPurchaseProduct,
+                        onOpenVipTab = { selectedTab = 1 }
+                    )
+                    1 -> VipMembershipTabContent(
+                        economy = economy,
+                        billingCatalog = billingCatalog,
+                        isBillingSandbox = isBillingSandbox,
+                        onClaimVipDailyBonus = onClaimVipDailyBonus,
+                        onPurchaseProduct = onPurchaseProduct
+                    )
+                    2 -> RouletteTabContent(
                         economy = economy,
                         isAdLoading = isAdLoading,
                         onSpin = onSpinRoulette,
@@ -183,7 +202,7 @@ fun StoreScreen(
                         onSectorTick = onSectorTick,
                         onWinSound = onWinSound
                     )
-                    2 -> MissionsTabContent(
+                    3 -> MissionsTabContent(
                         economy = economy,
                         isAdLoading = isAdLoading,
                         onClaimStreak = onClaimStreak,
@@ -205,16 +224,34 @@ fun StoreScreen(
 @Composable
 private fun CosmeticsShopTabContent(
     economy: EconomyState,
-    onBuyOrEquip: (CosmeticItem) -> Unit
+    billingCatalog: List<StoreProduct>,
+    isBillingSandbox: Boolean,
+    onBuyOrEquip: (CosmeticItem) -> Unit,
+    onPurchaseProduct: (String) -> Unit,
+    onOpenVipTab: () -> Unit
 ) {
     var selectedCategory by remember { mutableStateOf(CosmeticCategory.FELT) }
     val items = remember(selectedCategory) { CosmeticCatalog.itemsByCategory(selectedCategory) }
+    val flashBundle = remember(billingCatalog) {
+        billingCatalog.firstOrNull { it.sku == "truco_combo_arranque" }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (flashBundle != null && flashBundle.sku !in economy.purchasedBundleIds) {
+            item {
+                FlashOfferBanner(
+                    product = flashBundle,
+                    expiresAtMillis = economy.bundleExpiresAtMillis,
+                    isBillingSandbox = isBillingSandbox,
+                    onPurchase = { onPurchaseProduct(flashBundle.sku) }
+                )
+            }
+        }
+
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(CosmeticCategory.entries) { cat ->
@@ -241,7 +278,9 @@ private fun CosmeticsShopTabContent(
                 unlocked = unlocked,
                 equipped = equipped,
                 canAfford = economy.gold >= item.priceGold,
-                onAction = { onBuyOrEquip(item) }
+                onAction = {
+                    if (item.vipExclusive && !unlocked) onOpenVipTab() else onBuyOrEquip(item)
+                }
             )
         }
     }
@@ -387,6 +426,21 @@ private fun CosmeticItemCard(
                         modifier = Modifier.height(48.dp).testTag("equip_${item.id}")
                     ) {
                         Text("Equipar")
+                    }
+                }
+                item.vipExclusive -> {
+                    Button(
+                        onClick = onAction,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GoldBright,
+                            contentColor = EmeraldDeep
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.height(48.dp).testTag("vip_cosmetic_${item.id}")
+                    ) {
+                        Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("VIP", fontWeight = FontWeight.Black)
                     }
                 }
                 item.passLevelRequired != null && item.priceGold <= 0 -> {

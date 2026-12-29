@@ -41,6 +41,7 @@ data class CosmeticItem(
     val priceGold: Int, // 0 = default free OR pass-exclusive
     val passLevelRequired: Int? = null,
     val passPremiumOnly: Boolean = false,
+    val vipExclusive: Boolean = false,
     val feltPalette: FeltPalette? = null,
     val stonePalette: StonePalette? = null,
     val previewPrimary: Color = Color(0xFF1A845A),
@@ -86,6 +87,11 @@ object CosmeticCatalog {
     const val DEFAULT_BACK_ID = "back_classic"
     const val DEFAULT_STONES_ID = "stones_river"
     const val DEFAULT_PHRASES_ID = "phrases_classic"
+
+    const val VIP_FELT_ID = "felt_vip_club"
+    const val VIP_BACK_ID = "back_vip_royal"
+    const val VIP_DAILY_GOLD_BONUS = 50
+    const val VIP_WELCOME_GOLD = 100
 
     const val XP_PER_LEVEL = 100
     const val MAX_PASS_LEVEL = 12
@@ -193,6 +199,26 @@ object CosmeticCatalog {
             previewPrimary = Color(0xFF174D43),
             previewSecondary = Color(0xFFFFE57F)
         ),
+        CosmeticItem(
+            id = VIP_FELT_ID,
+            category = CosmeticCategory.FELT,
+            name = "Club Criollo VIP",
+            description = "Caoba imperial, terciopelo verde real y ribetes de oro.",
+            rarity = CosmeticRarity.LEYENDA,
+            priceGold = 0,
+            vipExclusive = true,
+            feltPalette = FeltPalette(
+                woodLight = Color(0xFF9C662C),
+                woodMid = Color(0xFF5A3114),
+                woodDark = Color(0xFF2B1407),
+                feltCenter = Color(0xFF1C6B4E),
+                feltMid = Color(0xFF0E4531),
+                feltOuter = Color(0xFF041D14),
+                rimGlow = Color(0xFFFFDF73)
+            ),
+            previewPrimary = Color(0xFF1C6B4E),
+            previewSecondary = Color(0xFFFFDF73)
+        ),
 
         // --- REVERSOS DE CARTA ---
         CosmeticItem(
@@ -238,6 +264,17 @@ object CosmeticCatalog {
             passPremiumOnly = true,
             previewPrimary = Color(0xFF1B1B1E),
             previewSecondary = Color(0xFFFFE082)
+        ),
+        CosmeticItem(
+            id = VIP_BACK_ID,
+            category = CosmeticCategory.CARD_BACK,
+            name = "Dorado Real VIP",
+            description = "Reverso exclusivo de terciopelo esmeralda y corona de oro.",
+            rarity = CosmeticRarity.LEYENDA,
+            priceGold = 0,
+            vipExclusive = true,
+            previewPrimary = Color(0xFF0E4F38),
+            previewSecondary = Color(0xFFFFDF73)
         ),
 
         // --- PIEDRAS (MALAS Y BUENAS) ---
@@ -430,4 +467,50 @@ object CosmeticCatalog {
     )
 
     val streakRewards: List<Int> = listOf(20, 30, 40, 50, 65, 85, 150)
+
+    val tournamentTiers: List<TournamentTier> = listOf(
+        TournamentTier(
+            id = "copa_popular",
+            name = "Mesa Popular",
+            subtitle = "3 rondas · rival accesible",
+            entryGold = 50,
+            prizeGold = 120,
+            xpReward = 90,
+            badgeColor = Color(0xFF2E7D5E),
+            opponents = listOf("Don Paco", "La Negra Rosa", "Taita Julián")
+        ),
+        TournamentTier(
+            id = "copa_fina",
+            name = "Salón Fino",
+            subtitle = "3 rondas · bots pícaros",
+            entryGold = 120,
+            prizeGold = 300,
+            xpReward = 150,
+            badgeColor = Color(0xFFC6932C),
+            opponents = listOf("El Catire", "Zuliano Vivo", "El Llano Bravo")
+        ),
+        TournamentTier(
+            id = "gran_copa",
+            name = "Gran Copa",
+            subtitle = "3 rondas · pozo máximo",
+            entryGold = 250,
+            prizeGold = 700,
+            xpReward = 240,
+            badgeColor = Color(0xFF9E1B22),
+            opponents = listOf("Maestra Carmen", "Rey del Envido", "Leyenda Criolla")
+        )
+    )
+
+    fun tournamentTierById(id: String): TournamentTier? = tournamentTiers.firstOrNull { it.id == id }
 }
+
+data class TournamentTier(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val entryGold: Int,
+    val prizeGold: Int,
+    val xpReward: Int,
+    val badgeColor: Color,
+    val opponents: List<String>
+)

@@ -3,6 +3,7 @@ package com.example.audio
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.media.SoundPool
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +51,9 @@ class TrucoSoundEngine(context: Context) {
     @Volatile
     var enabled: Boolean = true
 
+    @Volatile
+    var ambienceEnabled: Boolean = true
+
     private val appContext = context.applicationContext
     private val sampleRate = 44100
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -59,6 +63,8 @@ class TrucoSoundEngine(context: Context) {
     private val idToEffect = ConcurrentHashMap<Int, TrucoSoundEffect>()
     private val loadedEffects = ConcurrentHashMap.newKeySet<TrucoSoundEffect>()
     private val pendingPlays = ConcurrentHashMap<TrucoSoundEffect, Long>()
+    private var ambiencePlayer: MediaPlayer? = null
+    private val ambienceDesired = AtomicBoolean(false)
 
     private val audioManager: AudioManager? =
         appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -134,9 +140,10 @@ class TrucoSoundEngine(context: Context) {
         if (!enabled || released.get()) return
         val pool = soundPool ?: return
         val safeVol = volume.coerceIn(0.05f, 1.0f)
+        val rate = naturalPlaybackRate(effect)
         val id = soundIds[effect]
         if (id != null && effect in loadedEffects) {
-            runCatching { pool.play(id, safeVol, safeVol, 1, 0, 1.0f) }
+            runCatching { pool.play(id, safeVol, safeVol, 1, 0, rate) }
         } else {
             pendingPlays[effect] = System.currentTimeMillis()
             if (id == null) {
@@ -157,6 +164,65 @@ class TrucoSoundEngine(context: Context) {
                 }
             }
         }
+    }
+
+    /**
+     * Inicia o pausa suavemente el sonido ambiental de cantina/patio (sin pitidos ni estática dura).
+     */
+    fun updateAmbienceState(shouldPlay: Boolean) {
+        ambienceDesired.set(shouldPlay)
+        if (released.get()) return
+        if (!shouldPlay || !enabled || !ambienceEnabled) {
+            runCatching {
+                ambiencePlayer?.let { mp ->
+                    if (mp.isPlaying) mp.pause()
+                }
+            }
+            return
+        }
+        scope.launch {
+            if (released.get() || !ambienceDesired.get() || !enabled || !ambienceEnabled) return@launch
+            val dir = File(appContext.cacheDir, SFX_CACHE_DIR).apply { mkdirs() }
+            val ambFile = File(dir, "ambience_bed$WAV_VERSION_SUFFIX")
+            if (!ambFile.exists() || ambFile.length() <= WAV_HEADER_SIZE) {
+                runCatching {
+                    writeWavFile(ambFile, normalize(synthesizeAmbienceBed(), targetPeak = 0.38), 22050)
+                }.onFailure {
+                    Log.w(TAG, "Failed generating ambience bed", it)
+                    return@launch
+                }
+            }
+            synchronized(this@TrucoSoundEngine) {
+                if (released.get() || !ambienceDesired.get() || !enabled || !ambienceEnabled) return@synchronized
+                runCatching {
+                    val player = ambiencePlayer ?: MediaPlayer().apply {
+                        setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_GAME)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                .build()
+                        )
+                        setDataSource(ambFile.absolutePath)
+                        isLooping = true
+                        setVolume(0.11f, 0.11f)
+                        prepare()
+                    }.also { ambiencePlayer = it }
+                    if (!player.isPlaying) {
+                        player.start()
+                    }
+                }.onFailure {
+                    Log.w(TAG, "Unable to play ambience bed", it)
+                }
+            }
+        }
+    }
+
+    private fun naturalPlaybackRate(effect: TrucoSoundEffect): Float = when (effect) {
+        TrucoSoundEffect.CARD_PLAY -> 0.93f + Random.nextFloat() * 0.14f
+        TrucoSoundEffect.CARD_DEAL -> 0.95f + Random.nextFloat() * 0.10f
+        TrucoSoundEffect.STONE_SCORE -> 0.94f + Random.nextFloat() * 0.12f
+        TrucoSoundEffect.CHANT_CALL, TrucoSoundEffect.CHANT_WANT -> 0.96f + Random.nextFloat() * 0.08f
+        else -> 1.0f
     }
 
     /**
@@ -185,6 +251,11 @@ class TrucoSoundEngine(context: Context) {
         loadedEffects.clear()
         soundIds.clear()
         idToEffect.clear()
+        synchronized(this) {
+            runCatching { ambiencePlayer?.stop() }
+            runCatching { ambiencePlayer?.release() }
+            ambiencePlayer = null
+        }
         runCatching { soundPool?.release() }
         scope.cancel()
     }
@@ -534,10 +605,47 @@ class TrucoSoundEngine(context: Context) {
         }
     }
 
+    /**
+     * Bucle ambiental de salón criollo / patio de madera (4.0 s a 22.05 kHz):
+     * aire cálido filtrado pasa-bajo + leve respiración + toques de madera lejanos, totalmente sin costuras.
+     */
+    private fun synthesizeAmbienceBed(): DoubleArray {
+        val sr = 22050
+        val len = sr * 4
+        val rng = Random(404)
+        val out = DoubleArray(len)
+        var brown = 0.0
+        var lp1 = 0.0
+        var lp2 = 0.0
+        for (i in 0 until len) {
+            val white = rng.nextDouble() * 2.0 - 1.0
+            brown = (brown + 0.025 * white).coerceIn(-1.0, 1.0)
+            lp1 += 0.045 * (brown - lp1)
+            lp2 += 0.018 * (lp1 - lp2)
+            val t = i.toDouble() / len.toDouble()
+            // Gentle slow breathing swell (periodic so loop stays seamless)
+            val swell = 0.72 + 0.28 * sin(2.0 * PI * t * 2.0)
+            val air = lp2 * 1.45 * swell
+            // Extremely soft distant warm room resonance
+            val roomTone = 0.035 * sin(2.0 * PI * 92.0 * (i.toDouble() / sr)) * (0.6 + 0.4 * sin(2.0 * PI * t))
+            out[i] = air + roomTone
+        }
+        // Crossfade first/last 400 samples for seamless looping
+        val fade = 400
+        for (i in 0 until fade) {
+            val mixRatio = i.toDouble() / fade
+            val tailIdx = len - fade + i
+            val blended = out[tailIdx] * (1.0 - mixRatio) + out[i] * mixRatio
+            out[i] = blended
+            out[tailIdx] = blended
+        }
+        return out
+    }
+
     companion object {
         private const val TAG = "TrucoSoundEngine"
         private const val SFX_CACHE_DIR = "truco_sfx"
         private const val WAV_HEADER_SIZE = 44
-        private const val WAV_VERSION_SUFFIX = "_v3_cards.wav"
+        private const val WAV_VERSION_SUFFIX = "_v4_hd.wav"
     }
 }

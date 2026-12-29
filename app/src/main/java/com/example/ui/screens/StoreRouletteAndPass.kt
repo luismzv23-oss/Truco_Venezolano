@@ -669,6 +669,8 @@ fun SeasonPassTabContent(
 
         items(billingCatalog, key = { it.sku }) { product ->
             val owned = when (product.kind) {
+                ProductKind.VIP_MEMBERSHIP -> economy.vipActive
+                ProductKind.FLASH_BUNDLE -> product.sku in economy.purchasedBundleIds
                 ProductKind.SEASON_PASS_PREMIUM -> economy.seasonPassPremium
                 ProductKind.REMOVE_ADS -> economy.adsRemoved
                 ProductKind.GOLD_PACK -> false
@@ -687,10 +689,11 @@ fun SeasonPassTabContent(
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(product.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (product.highlightBadge != null) {
+                            val badge = product.discountLabel ?: product.highlightBadge
+                            if (badge != null) {
                                 Surface(color = GoldBright, shape = RoundedCornerShape(999.dp)) {
                                     Text(
-                                        product.highlightBadge,
+                                        badge,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = EmeraldDeep,

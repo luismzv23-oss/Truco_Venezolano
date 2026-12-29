@@ -1,6 +1,9 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -26,6 +29,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +40,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +66,7 @@ data class TableSeatData(
     val isYou: Boolean = false,
     val isTurn: Boolean = false,
     val isMano: Boolean = false,
+    val isVip: Boolean = false,
     val cardsRemaining: Int = 0,
     val playedCards: List<SpanishCard> = emptyList(),
     val wonTrickIndices: Set<Int> = emptySet(),
@@ -155,26 +163,56 @@ fun TrucoTableView(
             )
             .padding(if (isCompact) 7.dp else 9.dp)
     ) {
-        // Subtle brass studs positioned along the wood frame corners/midpoints
+        // Organic mahogany wood grain & beveled brass studs along the wood frame
         Canvas(modifier = Modifier.matchParentSize()) {
-            val pad = 3.5.dp.toPx()
+            // Organic horizontal mahogany grain strokes
+            val grainCount = 14
+            for (i in 0 until grainCount) {
+                val yBase = size.height * (i / grainCount.toFloat())
+                val path = Path().apply {
+                    moveTo(0f, yBase)
+                    cubicTo(
+                        size.width * 0.28f, yBase + if (i % 2 == 0) 6f else -5f,
+                        size.width * 0.72f, yBase + if (i % 2 == 0) -6f else 5f,
+                        size.width, yBase + 1.5f
+                    )
+                }
+                drawPath(
+                    path = path,
+                    color = if (i % 3 == 0) Color(0x1CFFE0B2) else Color(0x22100602),
+                    style = Stroke(width = if (i % 4 == 0) 2.dp.toPx() else 1.dp.toPx())
+                )
+            }
+
+            // Warm top-bevel highlight line along outer wood rail
+            drawRoundRect(
+                color = Color(0x2EFFEAC2),
+                topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
+                size = Size(size.width - 2.dp.toPx(), size.height - 2.dp.toPx()),
+                cornerRadius = CornerRadius(outerCorner.toPx(), outerCorner.toPx()),
+                style = Stroke(width = 1.dp.toPx())
+            )
+
+            val pad = 4.dp.toPx()
             val studOffsets = listOf(
-                Offset(size.width * 0.25f, pad),
-                Offset(size.width * 0.75f, pad),
-                Offset(size.width * 0.25f, size.height - pad),
-                Offset(size.width * 0.75f, size.height - pad),
+                Offset(size.width * 0.22f, pad),
+                Offset(size.width * 0.50f, pad),
+                Offset(size.width * 0.78f, pad),
+                Offset(size.width * 0.22f, size.height - pad),
+                Offset(size.width * 0.50f, size.height - pad),
+                Offset(size.width * 0.78f, size.height - pad),
                 Offset(pad, size.height * 0.5f),
                 Offset(size.width - pad, size.height * 0.5f)
             )
             studOffsets.forEach { center ->
-                drawCircle(Color(0x66000000), radius = 2.6.dp.toPx(), center = center + Offset(0.5f, 0.7f))
+                drawCircle(Color(0x75000000), radius = 2.9.dp.toPx(), center = center + Offset(0.5f, 0.8f))
                 drawCircle(
                     brush = Brush.radialGradient(
-                        listOf(Color(0xFFFFEBA0), GoldBurnished),
-                        center = center - Offset(0.6f, 0.6f),
-                        radius = 3.dp.toPx()
+                        listOf(Color(0xFFFFF1BD), GoldBright, GoldBurnished),
+                        center = center - Offset(0.7f, 0.7f),
+                        radius = 3.2.dp.toPx()
                     ),
-                    radius = 2.2.dp.toPx(),
+                    radius = 2.3.dp.toPx(),
                     center = center
                 )
             }
@@ -200,56 +238,83 @@ fun TrucoTableView(
                     shape = RoundedCornerShape(innerCorner)
                 )
         ) {
-            // Felt texture, stitched gold oval, inner rim shadow & subtle center compass medallion
+            // Felt texture, warm overhead cantina lamp, dashed stitched gold oval & center medallion
             Canvas(modifier = Modifier.matchParentSize()) {
                 val inset = 9.dp.toPx()
                 val cr = (innerCorner - 8.dp).toPx().coerceAtLeast(16.dp.toPx())
+                val center = Offset(size.width / 2f, size.height / 2f)
+
+                // Warm overhead cantina lamp pool on the center of the felt
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0x28FFF3C4),
+                            Color(0x0EFFE299),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.44f),
+                        radius = maxOf(size.width, size.height) * 0.62f
+                    ),
+                    radius = maxOf(size.width, size.height) * 0.62f,
+                    center = Offset(size.width * 0.5f, size.height * 0.44f)
+                )
 
                 // Inner rim depth shadow from wood rail
                 drawRoundRect(
-                    color = Color(0x55000000),
+                    color = Color(0x66000000),
                     topLeft = Offset.Zero,
                     size = size,
                     cornerRadius = CornerRadius(innerCorner.toPx(), innerCorner.toPx()),
-                    style = Stroke(width = 8.dp.toPx())
+                    style = Stroke(width = 9.dp.toPx())
                 )
 
-                // Subtle stitched gold table track line
+                // Dashed stitched gold table track line
                 drawRoundRect(
-                    color = GoldBright.copy(alpha = 0.16f),
+                    color = GoldBright.copy(alpha = 0.24f),
                     topLeft = Offset(inset, inset),
                     size = Size(size.width - inset * 2, size.height - inset * 2),
                     cornerRadius = CornerRadius(cr, cr),
-                    style = Stroke(width = 1.dp.toPx())
+                    style = Stroke(
+                        width = 1.1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                    )
                 )
 
-                // Subtle woven diagonal baize grain lines
-                val step = 18.dp.toPx()
+                // Cross-woven diagonal baize felt fibers
+                val step = 16.dp.toPx()
                 var x = -size.height
                 while (x < size.width + size.height) {
                     drawLine(
-                        color = Color(0x09FFFFFF),
+                        color = Color(0x0AFFFFFF),
                         start = Offset(x, 0f),
                         end = Offset(x + size.height, size.height),
-                        strokeWidth = 0.8.dp.toPx()
+                        strokeWidth = 0.7.dp.toPx()
+                    )
+                    drawLine(
+                        color = Color(0x07000000),
+                        start = Offset(x + size.height, 0f),
+                        end = Offset(x, size.height),
+                        strokeWidth = 0.6.dp.toPx()
                     )
                     x += step
                 }
 
-                // Soft central medallion ring underneath the deck
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val medR = minOf(size.width, size.height) * 0.21f
+                // Soft central compass medallion rings underneath the deck
+                val medR = minOf(size.width, size.height) * 0.23f
                 drawCircle(
-                    color = GoldBright.copy(alpha = 0.11f),
+                    color = GoldBright.copy(alpha = 0.14f),
                     radius = medR,
                     center = center,
                     style = Stroke(width = 1.2.dp.toPx())
                 )
                 drawCircle(
-                    color = GoldBright.copy(alpha = 0.06f),
-                    radius = medR * 0.78f,
+                    color = GoldBright.copy(alpha = 0.08f),
+                    radius = medR * 0.76f,
                     center = center,
-                    style = Stroke(width = 0.8.dp.toPx())
+                    style = Stroke(
+                        width = 0.9.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                    )
                 )
             }
 
@@ -605,20 +670,49 @@ private fun TossedPlayedCards(
             val won = idx in wonTrickIndices
             val rot = angleBank.getOrElse(idx) { 0f }
             val dy = yJitter.getOrElse(idx) { 0.dp }
+            val enterProgress = remember(card.code) { Animatable(0f) }
+            LaunchedEffect(card.code) {
+                enterProgress.snapTo(0f)
+                enterProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+            }
+            val startY = if (seatSeed == 0) 48f else -42f
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .offset(y = dy)
-                    .graphicsLayer { rotationZ = rot }
+                    .graphicsLayer {
+                        val p = enterProgress.value
+                        alpha = p.coerceIn(0f, 1f)
+                        translationY = (1f - p) * startY
+                        scaleX = 0.82f + 0.18f * p
+                        scaleY = 0.82f + 0.18f * p
+                        rotationZ = rot + (1f - p) * if (seatSeed % 2 == 0) -14f else 14f
+                    }
             ) {
-                SpanishCardView(
-                    card = card,
-                    vira = vira,
-                    selected = won,
-                    width = cardWidth
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    if (won) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .padding(horizontal = 0.dp, vertical = 0.dp)
+                                .shadow(10.dp, RoundedCornerShape(10.dp), ambientColor = GoldBright, spotColor = GoldBright)
+                        )
+                    }
+                    SpanishCardView(
+                        card = card,
+                        vira = vira,
+                        selected = won,
+                        width = cardWidth
+                    )
+                }
                 Surface(
-                    color = if (won) GoldBright else Color(0x80031C13),
+                    color = if (won) GoldBright else Color(0x88031C13),
                     shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.padding(top = 2.dp)
                 ) {
@@ -739,26 +833,33 @@ private fun DeckAndViraStack(
                     .graphicsLayer { rotationZ = 90f }
             )
         }
-        // Stacked deck (3 cards deep for tactile thickness on the felt)
+        // Stacked deck (4 cards deep for tactile thick cardstock edge on the felt)
         Box(modifier = Modifier.align(Alignment.CenterStart)) {
             CardBackView(
                 width = cardWidth,
                 styleId = cardBackStyleId,
                 modifier = Modifier
+                    .offset(x = 4.5.dp, y = 4.5.dp)
+                    .graphicsLayer { rotationZ = -5f }
+            )
+            CardBackView(
+                width = cardWidth,
+                styleId = cardBackStyleId,
+                modifier = Modifier
                     .offset(x = 3.dp, y = 3.dp)
-                    .graphicsLayer { rotationZ = -4f }
+                    .graphicsLayer { rotationZ = -3f }
             )
             CardBackView(
                 width = cardWidth,
                 styleId = cardBackStyleId,
                 modifier = Modifier
                     .offset(x = 1.5.dp, y = 1.5.dp)
-                    .graphicsLayer { rotationZ = -1.5f }
+                    .graphicsLayer { rotationZ = -1f }
             )
             CardBackView(
                 width = cardWidth,
                 styleId = cardBackStyleId,
-                modifier = Modifier.graphicsLayer { rotationZ = 1f }
+                modifier = Modifier.graphicsLayer { rotationZ = 1.2f }
             )
         }
     }
@@ -873,6 +974,21 @@ private fun SeatPillBadge(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (seat.isVip) {
+                Surface(
+                    color = GoldBright,
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = "VIP",
+                        fontSize = if (compact) 6.5.sp else 7.2.sp,
+                        lineHeight = 8.sp,
+                        fontWeight = FontWeight.Black,
+                        color = EmeraldDeep,
+                        modifier = Modifier.padding(horizontal = 3.5.dp, vertical = 1.dp)
+                    )
+                }
+            }
             if (seat.isMano) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -1009,8 +1125,8 @@ private fun TableStonesCluster(
                 if (lit) {
                     // Ground drop shadow on felt
                     drawOval(
-                        color = Color(0x66000000),
-                        topLeft = Offset(cx - rx + 0.6f, cy - ry + 1.1f),
+                        color = Color(0x78000000),
+                        topLeft = Offset(cx - rx + 0.7f, cy - ry + 1.2f),
                         size = Size(rx * 2f, ry * 2f)
                     )
                     // Glossy stone body
@@ -1018,22 +1134,28 @@ private fun TableStonesCluster(
                         brush = Brush.radialGradient(
                             colors = listOf(Color(0xFFFFF8DF), litTop, litShade),
                             center = Offset(cx - rx * 0.3f, cy - ry * 0.35f),
-                            radius = rx * 1.5f
+                            radius = rx * 1.55f
                         ),
                         topLeft = Offset(cx - rx, cy - ry),
                         size = Size(rx * 2f, ry * 2f)
                     )
+                    // Crisp specular glint dot
+                    drawCircle(
+                        color = Color(0xCCFFFFFF),
+                        radius = (rx * 0.24f).coerceAtLeast(0.8f),
+                        center = Offset(cx - rx * 0.30f, cy - ry * 0.28f)
+                    )
                 } else {
                     drawOval(
                         color = StoneEmpty,
-                        topLeft = Offset(cx - rx * 0.78f, cy - ry * 0.78f),
-                        size = Size(rx * 1.56f, ry * 1.56f)
+                        topLeft = Offset(cx - rx * 0.80f, cy - ry * 0.80f),
+                        size = Size(rx * 1.60f, ry * 1.60f)
                     )
                     drawOval(
-                        color = Color(0x33D6EDE3),
-                        topLeft = Offset(cx - rx * 0.78f, cy - ry * 0.78f),
-                        size = Size(rx * 1.56f, ry * 1.56f),
-                        style = Stroke(width = 0.6.dp.toPx())
+                        color = Color(0x3CD6EDE3),
+                        topLeft = Offset(cx - rx * 0.80f, cy - ry * 0.80f),
+                        size = Size(rx * 1.60f, ry * 1.60f),
+                        style = Stroke(width = 0.65.dp.toPx())
                     )
                 }
             }

@@ -3,6 +3,8 @@ package com.example.monetization
 import kotlinx.coroutines.delay
 
 enum class ProductKind {
+    VIP_MEMBERSHIP,
+    FLASH_BUNDLE,
     SEASON_PASS_PREMIUM,
     REMOVE_ADS,
     GOLD_PACK
@@ -15,7 +17,10 @@ data class StoreProduct(
     val priceDisplay: String,
     val kind: ProductKind,
     val goldAmount: Int = 0,
-    val highlightBadge: String? = null
+    val highlightBadge: String? = null,
+    val discountLabel: String? = null,
+    val originalPriceDisplay: String? = null,
+    val bundleItemIds: List<String> = emptyList()
 )
 
 sealed interface PurchaseOutcome {
@@ -38,6 +43,28 @@ class LocalCatalogBillingGateway : BillingGateway {
     override val isSandboxCatalog: Boolean = true
 
     override val catalog: List<StoreProduct> = listOf(
+        StoreProduct(
+            sku = "truco_vip_criollo_mensual",
+            title = "VIP Criollo · Membresía",
+            subtitle = "+50 Oro diario, +1 giro extra, +25% XP, Sin Anuncios, paño y reverso VIP + 100 Oro hoy.",
+            priceDisplay = "$4.99/mes",
+            kind = ProductKind.VIP_MEMBERSHIP,
+            goldAmount = CosmeticCatalog.VIP_WELCOME_GOLD,
+            highlightBadge = "VIP",
+            bundleItemIds = listOf(CosmeticCatalog.VIP_FELT_ID, CosmeticCatalog.VIP_BACK_ID)
+        ),
+        StoreProduct(
+            sku = "truco_combo_arranque",
+            title = "Combo Arranque Criollo",
+            subtitle = "600 Oro + Paño Gran Sabana + Piedras Jade del Orinoco.",
+            priceDisplay = "$1.49",
+            originalPriceDisplay = "$4.29",
+            discountLabel = "-65%",
+            kind = ProductKind.FLASH_BUNDLE,
+            goldAmount = 600,
+            highlightBadge = "Oferta",
+            bundleItemIds = listOf("felt_gran_sabana", "stones_jade")
+        ),
         StoreProduct(
             sku = "truco_pase_criollo_s1",
             title = "Pase Criollo · Temporada 1",

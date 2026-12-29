@@ -1,12 +1,21 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -172,31 +182,71 @@ fun SpanishCardView(
     isVira: Boolean = false,
     selected: Boolean = false,
     width: Dp = 84.dp,
+    interactionSource: MutableInteractionSource? = null,
     onClick: (() -> Unit)? = null
 ) {
     val piece = vira?.let { TrucoEngine.pieceType(card, it) } ?: PieceType.NONE
+    val isSpecialCard = isVira || piece != PieceType.NONE
     val borderColor = when {
         selected -> GoldBright
         isVira -> GoldBurnished
         piece != PieceType.NONE -> GoldBright
         else -> Color(0xFFB59F7E)
     }
-    val borderWidth = if (selected || isVira || piece != PieceType.NONE) 2.2.dp else 1.2.dp
+    val borderWidth = if (selected || isSpecialCard) 2.2.dp else 1.2.dp
     val accent = suitColor(card.suit)
-    val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    val clickMod = if (onClick != null) {
+        if (interactionSource != null) {
+            Modifier.clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
+        } else {
+            Modifier.clickable(onClick = onClick)
+        }
+    } else Modifier
     val cornerRadius = (width.value * 0.125f).coerceIn(6f, 12f).dp
     val innerPad = (width.value * 0.048f).coerceIn(2f, 4.5f).dp
     val isTiny = width < 48.dp
     val showCornerMiniPip = width >= 56.dp
 
+    val shimmerOffset = if (isSpecialCard) {
+        val infiniteTransition = rememberInfiniteTransition(label = "card_shimmer")
+        val progress by infiniteTransition.animateFloat(
+            initialValue = -0.6f,
+            targetValue = 1.6f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "shimmer_x"
+        )
+        progress
+    } else {
+        -2f
+    }
+
+    val edgeDepth = if (isTiny) 1.4.dp else 2.2.dp
+
     Surface(
         shape = RoundedCornerShape(cornerRadius),
         color = Color(0xFFFCF7E6),
         border = BorderStroke(borderWidth, borderColor),
-        shadowElevation = if (selected) 8.dp else 3.5.dp,
+        shadowElevation = if (selected) 9.dp else if (isSpecialCard) 5.5.dp else 3.5.dp,
         modifier = modifier
             .width(width)
             .aspectRatio(0.66f)
+            .drawBehind {
+                // Cardstock physical thickness bevel along bottom-right rim
+                val cr = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
+                drawRoundRect(
+                    color = Color(0xFFB8A382),
+                    topLeft = Offset(edgeDepth.toPx() * 0.55f, edgeDepth.toPx()),
+                    size = size,
+                    cornerRadius = cr
+                )
+            }
             .then(clickMod)
     ) {
         Box(
@@ -213,6 +263,49 @@ fun SpanishCardView(
                 )
                 .padding(innerPad)
         ) {
+            // Subtle embossed linen-paper grain + top-left satin sheen
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val step = (size.width / 11f).coerceAtLeast(3.5f)
+                var pos = -size.height
+                while (pos < size.width + size.height) {
+                    drawLine(
+                        color = Color(0x0A6F522B),
+                        start = Offset(pos, 0f),
+                        end = Offset(pos + size.height * 0.65f, size.height),
+                        strokeWidth = 0.6.dp.toPx()
+                    )
+                    pos += step
+                }
+                // Satin top-left specular highlight
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(Color(0x28FFFFFF), Color.Transparent),
+                        start = Offset.Zero,
+                        end = Offset(size.width * 0.65f, size.height * 0.45f)
+                    ),
+                    size = size
+                )
+                // Gilded sheen sweep on Vira / Perico / Perica
+                if (isSpecialCard && shimmerOffset > -1.2f) {
+                    val bandCenter = size.width * shimmerOffset
+                    val bandW = size.width * 0.46f
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0x38FFE89E),
+                                Color(0x52FFF9DC),
+                                Color(0x38FFE89E),
+                                Color.Transparent
+                            ),
+                            start = Offset(bandCenter - bandW, 0f),
+                            end = Offset(bandCenter + bandW, size.height)
+                        ),
+                        size = size
+                    )
+                }
+            }
+
             // Authentic Spanish deck double-fillet pinta border (0/1/2/3 cuts)
             SpanishPintaBorder(
                 suit = card.suit,
@@ -327,15 +420,30 @@ fun CardBackView(
     styleId: String = "back_classic"
 ) {
     val cornerRadius = (width.value * 0.13f).coerceIn(3f, 10f).dp
-    val borderCol = if (styleId == "back_ebony_gold") Color(0xFFD4AF37) else Color(0xFFC4B091)
+    val isRoyalBack = styleId == "back_vip_royal" || styleId == "back_ebony_gold"
+    val borderCol = when (styleId) {
+        "back_vip_royal" -> Color(0xFFF3CF65)
+        "back_ebony_gold" -> Color(0xFFD4AF37)
+        else -> Color(0xFFC4B091)
+    }
+    val edgeCol = if (isRoyalBack) Color(0xFF8C6B1D) else Color(0xFFA6906F)
     Surface(
         shape = RoundedCornerShape(cornerRadius),
-        color = if (styleId == "back_ebony_gold") Color(0xFF141416) else Color(0xFFFCF7E8),
-        border = BorderStroke(1.dp, borderCol),
-        shadowElevation = 2.5.dp,
+        color = if (isRoyalBack) Color(0xFF141816) else Color(0xFFFCF7E8),
+        border = BorderStroke(if (isRoyalBack) 1.3.dp else 1.dp, borderCol),
+        shadowElevation = if (isRoyalBack) 4.dp else 2.5.dp,
         modifier = modifier
             .width(width)
             .aspectRatio(0.66f)
+            .drawBehind {
+                val depth = if (width < 30.dp) 1.dp.toPx() else 1.8.dp.toPx()
+                drawRoundRect(
+                    color = edgeCol,
+                    topLeft = Offset(depth * 0.5f, depth),
+                    size = size,
+                    cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx())
+                )
+            }
     ) {
         Canvas(
             modifier = Modifier
@@ -422,6 +530,67 @@ fun CardBackView(
                     drawCircle(color = Color(0xFF141416), radius = w * 0.23f, center = Offset(cx, cy))
                     drawCircle(color = Color(0xFFFFE082), radius = w * 0.23f, center = Offset(cx, cy), style = Stroke(width = frameStroke))
                     drawCompassStar(cx, cy, w * 0.19f, w * 0.07f, Color(0xFFFFE082))
+                }
+                "back_vip_royal" -> {
+                    // Royal Club Criollo VIP card back: deep emerald-mahogany velvet & gold crown filigree
+                    drawRoundRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFF185A41), Color(0xFF0B2E22), Color(0xFF1E130B)),
+                            center = Offset(cx, cy),
+                            radius = h * 0.72f
+                        ),
+                        size = size,
+                        cornerRadius = cr
+                    )
+                    drawBackLattice(w, h, Color(0x4AF6D365), (w * 0.022f).coerceAtLeast(0.45f))
+                    // Outer double gilt border
+                    drawRoundRect(
+                        brush = Brush.linearGradient(
+                            listOf(Color(0xFFFFEAA0), Color(0xFFD4AF37), Color(0xFFFFEAA0))
+                        ),
+                        topLeft = Offset(w * 0.06f, h * 0.045f),
+                        size = Size(w * 0.88f, h * 0.91f),
+                        cornerRadius = CornerRadius(w * 0.05f, w * 0.05f),
+                        style = Stroke(width = frameStroke * 1.15f)
+                    )
+                    drawRoundRect(
+                        color = Color(0xCCF6D365),
+                        topLeft = Offset(w * 0.12f, h * 0.085f),
+                        size = Size(w * 0.76f, h * 0.83f),
+                        cornerRadius = CornerRadius(w * 0.03f, w * 0.03f),
+                        style = Stroke(width = (frameStroke * 0.55f).coerceAtLeast(0.4f))
+                    )
+                    // Corner royal rosettes
+                    val roR = (w * 0.055f).coerceAtLeast(0.9f)
+                    for (rx in listOf(w * 0.21f, w * 0.79f)) {
+                        for (ry in listOf(h * 0.15f, h * 0.85f)) {
+                            drawCircle(Color(0xFFFFE594), radius = roR, center = Offset(rx, ry))
+                            drawCircle(Color(0xFF0E3B2B), radius = roR * 0.5f, center = Offset(rx, ry))
+                        }
+                    }
+                    // Central royal medallion with golden star + crown
+                    drawCircle(color = Color(0xFF1F120A), radius = w * 0.27f, center = Offset(cx, cy))
+                    drawCircle(
+                        brush = Brush.linearGradient(listOf(Color(0xFFFFF0B8), Color(0xFFC99824))),
+                        radius = w * 0.27f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = frameStroke * 1.15f)
+                    )
+                    drawCompassStar(cx, cy, w * 0.21f, w * 0.08f, Color(0xFFF6D365))
+                    // Tiny royal crown emblem centered
+                    val crown = Path().apply {
+                        val cw = w * 0.18f
+                        val ch = w * 0.12f
+                        moveTo(cx - cw, cy + ch * 0.55f)
+                        lineTo(cx - cw * 1.1f, cy - ch * 0.35f)
+                        lineTo(cx - cw * 0.42f, cy + ch * 0.08f)
+                        lineTo(cx, cy - ch * 0.65f)
+                        lineTo(cx + cw * 0.42f, cy + ch * 0.08f)
+                        lineTo(cx + cw * 1.1f, cy - ch * 0.35f)
+                        lineTo(cx + cw, cy + ch * 0.55f)
+                        close()
+                    }
+                    drawPath(crown, color = Color(0xFFFFF3C4))
                 }
                 else -> {
                     // Authentic ornate crimson-burgundy Spanish deck card back
@@ -582,10 +751,27 @@ private fun PiedraRow(count: Int, total: Int, filledColor: Color) {
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(10.dp)
-                    .shadow(if (lit) 2.dp else 0.dp, CircleShape)
+                    .height(11.dp)
+                    .shadow(if (lit) 3.dp else 0.dp, CircleShape)
                     .clip(CircleShape)
-                    .background(bg)
+                    .background(
+                        if (lit) {
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color(0x88FFFFFF),
+                                    bg,
+                                    bg.copy(alpha = 0.85f)
+                                )
+                            )
+                        } else {
+                            Brush.verticalGradient(listOf(bg.copy(alpha = 0.65f), bg))
+                        }
+                    )
+                    .border(
+                        width = if (lit) 0.7.dp else 0.5.dp,
+                        color = if (lit) Color(0x66FFF4CC) else Color(0x28000000),
+                        shape = CircleShape
+                    )
             )
             if (i == 6 && total == 12) {
                 Spacer(Modifier.width(4.dp))

@@ -50,7 +50,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -291,6 +294,25 @@ private fun AuthenticatedApp(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: AppRoutes.SCOREBOARD
     val showTopLevelNav = mainTabs.any { it.route == currentRoute }
+    var storeInitialTab by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val onTableRoute = currentRoute == AppRoutes.PLAY || currentRoute == AppRoutes.ROOM
+
+    LaunchedEffect(onTableRoute, settings.soundEnabled, settings.ambienceEnabled) {
+        trucoVm.updateAmbiencePlaying(onTableRoute)
+    }
+
+    DisposableEffect(lifecycleOwner, onTableRoute) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> trucoVm.updateAmbiencePlaying(onTableRoute)
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> trucoVm.updateAmbiencePlaying(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 840.dp
@@ -386,11 +408,24 @@ private fun AuthenticatedApp(
                                 defaultTargetScore = settings.defaultTargetScore,
                                 defaultWithFlor = settings.withFlor,
                                 soundEnabled = settings.soundEnabled,
+                                hapticsEnabled = settings.hapticsEnabled,
                                 goldBalance = economy.gold,
                                 hasStoreReward = economy.hasClaimableReward,
+                                isVip = economy.vipActive,
+                                tournamentsWon = economy.tournamentsWon,
+                                activeTournament = economy.activeTournament,
                                 tableSkin = economy.tableSkin,
                                 equippedPhrases = economy.equippedPhrases,
-                                onOpenStore = { navController.navigate(AppRoutes.STORE) },
+                                onOpenStore = {
+                                    storeInitialTab = 0
+                                    navController.navigate(AppRoutes.STORE)
+                                },
+                                onOpenVip = {
+                                    storeInitialTab = 1
+                                    navController.navigate(AppRoutes.STORE)
+                                },
+                                onStartTournament = trucoVm::startTournament,
+                                onDismissTournament = trucoVm::dismissTournament,
                                 onToggleSound = trucoVm::toggleSound,
                                 onPlayCard = trucoVm::userPlayCard,
                                 onCallChant = trucoVm::userCallChant,
@@ -452,12 +487,22 @@ private fun AuthenticatedApp(
                                 onNotificationsChange = trucoVm::setNotificationsEnabled,
                                 onHapticsChange = trucoVm::setHapticsEnabled,
                                 onSoundChange = trucoVm::setSoundEnabled,
+                                onAmbienceChange = trucoVm::setAmbienceEnabled,
                                 onTestSound = trucoVm::testSound,
                                 onResetBotMemory = trucoVm::resetBotMemory,
                                 goldBalance = economy.gold,
                                 passLevel = economy.passLevel,
                                 hasStoreReward = economy.hasClaimableReward,
-                                onOpenStore = { navController.navigate(AppRoutes.STORE) },
+                                isVip = economy.vipActive,
+                                vipBonusReady = economy.canClaimVipDailyBonus(),
+                                onOpenStore = {
+                                    storeInitialTab = 0
+                                    navController.navigate(AppRoutes.STORE)
+                                },
+                                onOpenVip = {
+                                    storeInitialTab = 1
+                                    navController.navigate(AppRoutes.STORE)
+                                },
                                 onOpenRules = { navController.navigate(AppRoutes.RULES) },
                                 onRequestGoogleSignIn = requestGoogleSignIn,
                                 onSignOut = {
@@ -485,10 +530,12 @@ private fun AuthenticatedApp(
                                 onClaimStreak = trucoVm::claimDailyStreak,
                                 onClaimMission = trucoVm::claimMission,
                                 onClaimPassReward = trucoVm::claimPassReward,
+                                onClaimVipDailyBonus = trucoVm::claimVipDailyBonus,
                                 onPurchaseProduct = trucoVm::purchaseStoreProduct,
                                 onSectorTick = { trucoVm.playSound(TrucoSoundEffect.TIMER_TICK) },
                                 onWinSound = { trucoVm.playSound(TrucoSoundEffect.MATCH_WIN) },
-                                onBack = { navController.popBackStack() }
+                                onBack = { navController.popBackStack() },
+                                initialTab = storeInitialTab
                             )
                         }
                         composable(AppRoutes.ROOM) {

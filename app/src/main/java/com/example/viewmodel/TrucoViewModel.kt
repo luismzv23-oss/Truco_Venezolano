@@ -36,10 +36,12 @@ import com.example.monetization.EconomyState
 import com.example.monetization.EconomyStore
 import com.example.monetization.LocalCatalogBillingGateway
 import com.example.monetization.LocalPreviewRewardedAdGateway
+import com.example.monetization.ProductKind
 import com.example.monetization.PurchaseOutcome
 import com.example.monetization.RewardedAdGateway
 import com.example.monetization.RewardedAdPlacement
 import com.example.monetization.StoreProduct
+import com.example.monetization.TournamentTier
 import com.example.monetization.WheelSlice
 import com.example.notifications.TurnNotifier
 import com.example.ui.theme.ThemeMode
@@ -273,6 +275,7 @@ class TrucoViewModel(
         viewModelScope.launch {
             settingsStore.settingsFlow.collect { cfg ->
                 soundEngine.enabled = cfg.soundEnabled
+                soundEngine.ambienceEnabled = cfg.ambienceEnabled
             }
         }
         viewModelScope.launch {
@@ -286,6 +289,7 @@ class TrucoViewModel(
         viewModelScope.launch {
             val cfg = settingsStore.settingsFlow.first()
             soundEngine.enabled = cfg.soundEnabled
+            soundEngine.ambienceEnabled = cfg.ambienceEnabled
             val cur = _botGame.value
             val untouched = cur.handNumber == 1 &&
                 cur.scoreA == 0 &&
@@ -341,6 +345,15 @@ class TrucoViewModel(
             if (enabled) soundEngine.play(TrucoSoundEffect.REACTION_POP)
         }
     }
+    fun setAmbienceEnabled(enabled: Boolean) {
+        soundEngine.ambienceEnabled = enabled
+        viewModelScope.launch {
+            settingsStore.setAmbienceEnabled(enabled)
+        }
+    }
+    fun updateAmbiencePlaying(shouldPlay: Boolean) {
+        soundEngine.updateAmbienceState(shouldPlay)
+    }
 
     fun testSound() {
         val hasVolume = soundEngine.playTestSequence()
@@ -374,7 +387,10 @@ class TrucoViewModel(
                 return@launch
             }
             if (item.priceGold <= 0) {
-                showToast("Se desbloquea en el Pase Criollo.")
+                showToast(
+                    if (item.vipExclusive) "Exclusivo del Club VIP Criollo."
+                    else "Se desbloquea en el Pase Criollo."
+                )
                 return@launch
             }
             val bought = economyStore.purchaseCosmetic(item)
@@ -404,7 +420,7 @@ class TrucoViewModel(
                 _isAdPreviewLoading.value = true
                 val adResult = rewardedAdGateway.showRewardedAd(
                     placement = RewardedAdPlacement.EXTRA_ROULETTE_SPIN,
-                    adsRemoved = eco.adsRemoved
+                    adsRemoved = eco.effectiveAdsRemoved
                 )
                 _isAdPreviewLoading.value = false
                 if (adResult !is AdRewardOutcome.Earned) {
@@ -431,7 +447,7 @@ class TrucoViewModel(
             _isAdPreviewLoading.value = true
             val adResult = rewardedAdGateway.showRewardedAd(
                 placement = RewardedAdPlacement.BONUS_GOLD_CHEST,
-                adsRemoved = eco.adsRemoved
+                adsRemoved = eco.effectiveAdsRemoved
             )
             _isAdPreviewLoading.value = false
             if (adResult is AdRewardOutcome.Earned) {
@@ -468,7 +484,7 @@ class TrucoViewModel(
                 _isAdPreviewLoading.value = true
                 val adRes = rewardedAdGateway.showRewardedAd(
                     placement = RewardedAdPlacement.DOUBLE_MISSION,
-                    adsRemoved = eco.adsRemoved
+                    adsRemoved = eco.effectiveAdsRemoved
                 )
                 _isAdPreviewLoading.value = false
                 if (adRes !is AdRewardOutcome.Earned) {
@@ -498,6 +514,37 @@ class TrucoViewModel(
         }
     }
 
+    fun claimVipDailyBonus() {
+        viewModelScope.launch {
+            val bonus = economyStore.claimVipDailyBonus()
+            if (bonus != null) {
+                soundEngine.play(TrucoSoundEffect.MATCH_WIN)
+                showToast("¡Bono VIP Criollo! +$bonus Oro y +30 XP.")
+            } else {
+                showToast("Ya cobraste tu bono VIP diario de hoy.")
+            }
+        }
+    }
+
+    fun startTournament(tier: TournamentTier) {
+        viewModelScope.launch {
+            val ok = economyStore.startTournament(tier)
+            if (ok) {
+                soundEngine.play(TrucoSoundEffect.CARD_DEAL)
+                startNewBotMatch(playerCount = 2, targetScore = 24, withFlor = settings.value.withFlor)
+                showToast("¡${tier.name} iniciada! Ronda 1 vs ${tier.opponents.first()}.")
+            } else {
+                showToast("Necesitas ${tier.entryGold} Oro Criollo para entrar a ${tier.name}.")
+            }
+        }
+    }
+
+    fun dismissTournament() {
+        viewModelScope.launch {
+            economyStore.clearActiveTournament()
+        }
+    }
+
     fun purchaseStoreProduct(sku: String) {
         viewModelScope.launch {
             when (val outcome = billingGateway.purchase(sku)) {
@@ -505,7 +552,12 @@ class TrucoViewModel(
                     economyStore.applyStoreProduct(outcome.product)
                     soundEngine.play(TrucoSoundEffect.MATCH_WIN)
                     val modeNote = if (outcome.sandboxMode) " (modo catálogo local — sin cobro real)" else ""
-                    showToast("¡${outcome.product.title} activado!$modeNote")
+                    val msg = when (outcome.product.kind) {
+                        ProductKind.VIP_MEMBERSHIP -> "¡Bienvenido al Club VIP Criollo! +${outcome.product.goldAmount} Oro y exclusivos equipados.$modeNote"
+                        ProductKind.FLASH_BUNDLE -> "¡Combo Arranque activado! +${outcome.product.goldAmount} Oro y cosméticos desbloqueados.$modeNote"
+                        else -> "¡${outcome.product.title} activado!$modeNote"
+                    }
+                    showToast(msg)
                 }
                 is PurchaseOutcome.Error -> showToast(outcome.message)
             }
@@ -1583,6 +1635,21 @@ class TrucoViewModel(
         if (winner != null) {
             soundEngine.play(if (winner == "A") TrucoSoundEffect.MATCH_WIN else TrucoSoundEffect.MATCH_LOSE)
             showSeatBubble(1, BotBrain.pickPhrase(if (winner == "A") BotPhraseEvent.LOSE_MATCH else BotPhraseEvent.WIN_MATCH), isSignal = false, durationMs = 4500L)
+            val activeT = economy.value.activeTournament
+            if (activeT != null && activeT.isActive) {
+                val wonMatch = winner == "A"
+                viewModelScope.launch {
+                    val payout = economyStore.recordTournamentMatchResult(wonMatch)
+                    when {
+                        wonMatch && payout != null && payout.first > 0 ->
+                            showToast("¡Campeón de ${activeT.tierName}! +${payout.first} Oro y +${payout.second} XP.")
+                        wonMatch && payout != null ->
+                            showToast("¡Avanzas a Ronda ${activeT.currentRound + 1}/3 de ${activeT.tierName}! +${payout.second} XP.")
+                        !wonMatch ->
+                            showToast("Eliminado de ${activeT.tierName} en ronda ${activeT.currentRound}.")
+                    }
+                }
+            }
         } else if (pts > 0) {
             soundEngine.play(TrucoSoundEffect.STONE_SCORE)
         }

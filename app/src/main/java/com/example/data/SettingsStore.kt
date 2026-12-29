@@ -19,7 +19,8 @@ data class AppSettings(
     val withFlor: Boolean = true,
     val notificationsEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
-    val soundEnabled: Boolean = true
+    val soundEnabled: Boolean = true,
+    val ambienceEnabled: Boolean = true
 )
 
 class SettingsStore(private val context: Context) {
@@ -31,6 +32,7 @@ class SettingsStore(private val context: Context) {
         val NOTIFICATIONS = booleanPreferencesKey("notifications_enabled")
         val HAPTICS = booleanPreferencesKey("haptics_enabled")
         val SOUND = booleanPreferencesKey("sound_enabled")
+        val AMBIENCE = booleanPreferencesKey("ambience_enabled")
     }
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -43,7 +45,8 @@ class SettingsStore(private val context: Context) {
             withFlor = prefs[Keys.WITH_FLOR] ?: true,
             notificationsEnabled = prefs[Keys.NOTIFICATIONS] ?: true,
             hapticsEnabled = prefs[Keys.HAPTICS] ?: true,
-            soundEnabled = prefs[Keys.SOUND] ?: true
+            soundEnabled = prefs[Keys.SOUND] ?: true,
+            ambienceEnabled = prefs[Keys.AMBIENCE] ?: true
         )
     }
 
@@ -73,5 +76,9 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setSoundEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.SOUND] = enabled }
+    }
+
+    suspend fun setAmbienceEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.AMBIENCE] = enabled }
     }
 }

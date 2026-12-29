@@ -29,9 +29,11 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -72,12 +74,16 @@ fun SettingsScreen(
     onNotificationsChange: (Boolean) -> Unit,
     onHapticsChange: (Boolean) -> Unit,
     onSoundChange: (Boolean) -> Unit = {},
+    onAmbienceChange: (Boolean) -> Unit = {},
     onTestSound: () -> Unit = {},
     onResetBotMemory: () -> Unit = {},
     goldBalance: Int = 120,
     passLevel: Int = 1,
     hasStoreReward: Boolean = false,
+    isVip: Boolean = false,
+    vipBonusReady: Boolean = false,
     onOpenStore: () -> Unit = {},
+    onOpenVip: () -> Unit = {},
     onOpenRules: () -> Unit,
     onRequestGoogleSignIn: () -> Unit,
     onSignOut: () -> Unit,
@@ -315,6 +321,32 @@ fun SettingsScreen(
                                 modifier = Modifier.testTag("sound_switch")
                             )
                         }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Column {
+                                    Text("Ambiente sutil de mesa", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "Murmullo suave de cantina criolla al entrar a la mesa.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = settings.ambienceEnabled,
+                                onCheckedChange = onAmbienceChange,
+                                modifier = Modifier.testTag("ambience_switch")
+                            )
+                        }
                         OutlinedButton(
                             onClick = onTestSound,
                             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("test_sound_button")
@@ -362,6 +394,63 @@ fun SettingsScreen(
                             modifier = Modifier.height(48.dp).testTag("reset_bot_memory_button")
                         ) {
                             Text("Reiniciar memoria de bots")
+                        }
+                    }
+                }
+            }
+
+            // Club VIP Criollo shortcut card
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF3E2210)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenVip() }
+                        .testTag("settings_vip_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.Rounded.WorkspacePremium,
+                                contentDescription = "Club VIP Criollo",
+                                tint = GoldBright,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Column {
+                                Text(
+                                    if (isVip) "Club VIP Criollo · Activo" else "Hazte VIP Criollo",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFFF4D6)
+                                )
+                                Text(
+                                    if (isVip) (if (vipBonusReady) "¡Tu bono diario de +50 Oro está listo!" else "+25% XP, paño VIP y recompensas directas")
+                                    else "+50 Oro diario, +1 giro extra, +25% XP y exclusivos",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFEBD7C2)
+                                )
+                            }
+                        }
+                        Surface(
+                            color = GoldBright,
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                text = if (isVip) (if (vipBonusReady) "Cobrar" else "VIP") else "Ver",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = EmeraldDeep,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
                         }
                     }
                 }
